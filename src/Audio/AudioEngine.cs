@@ -1,0 +1,353 @@
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+
+namespace Echobox.Audio;
+
+public sealed record DeviceInfo(string? Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// Deux chemins audio indépendants :
+///
+///   Chemin « micro virtuel » (ce que Discord entend) :
+///     vrai micro (WASAPI capture) ─┐
+///                                  ├─► mélangeur ─► sortie « CABLE Input » (VB-Cable)
+///     sons d'Echobox ───────┘
+///
+///   Chemin « retour casque » (ce que tu entends) :
+///     sons d'Echobox ─► mélangeur ─► ton casque
+///
+/// Ta voix n'est pas renvoyée dans ton casque (pas d'écho de toi-même).
+/// </summary>
+public sealed class AudioEngine : IDisposable
+{
+    // Au-delà de ce retard, on vide le tampon micro pour rester réactif
+    // (les horloges du micro et du câble virtuel dérivent légèrement).
+    private static readonly TimeSpan MaxMicLatency = TimeSpan.FromMilliseconds(120);
+    private const int OutputLatencyMs = 40;
+
+    private WasapiCapture? _capture;
+    private BufferedWaveProvider? _micBuffer;
+    private WasapiOut? _virtualOut;
+    private WasapiOut? _monitorOut;
+
+    private MixingSampleProvider? _soundsToMic;
+    private MixingSampleProvider? _soundsToMonitor;
+    private VolumeSampleProvider? _micVolume;
+    private VolumeSampleProvider? _soundsMicVolume;
+    private VolumeSampleProvider? _monitorVolume;
+    private int _virtualRate;
+    private int _monitorRate;
+
+    private readonly object _lock = new();
+    private readonly Dictionary<string, List<CachedSoundSampleProvider>> _playing = new();
+
+    public List<string> Warnings { get; } = new();
+
+    /// <summary>Copie « sons seuls » pour Clipo (facultatif, vit plus longtemps que le moteur).</summary>
+    public ClipoStream? Clipo { get; set; }
+
+    private volatile float _micPeak;
+    private volatile float _outPeak;
+    /// <summary>Niveau crête de ta voix entrant dans le mélange (0..1), mis à jour toutes les 50 ms.</summary>
+    public float MicPeak => _micPeak;
+    /// <summary>Niveau crête envoyé dans le micro virtuel (voix + sons).</summary>
+    public float VirtualOutPeak => _outPeak;
+
+    private static ISampleProvider Meter(ISampleProvider src, Action<float> report)
+    {
+        var m = new MeteringSampleProvider(src, src.WaveFormat.SampleRate / 20);
+        m.StreamVolume += (_, e) => report(e.MaxSampleValues.Length == 0 ? 0 : e.MaxSampleValues.Max());
+        return m;
+    }
+    public bool VirtualMicActive => _virtualOut != null;
+    public bool MonitorActive => _monitorOut != null;
+    public bool CaptureActive => _capture != null;
+
+    private volatile bool _faulted;
+    /// <summary>Vrai si un flux s'est arrêté tout seul (périphérique débranché, mis en veille…).</summary>
+    public bool Faulted => _faulted;
+
+    // ---------- Périphériques ----------
+
+    public static List<DeviceInfo> ListDevices(DataFlow flow)
+    {
+        using var en = new MMDeviceEnumerator();
+        return en.EnumerateAudioEndPoints(flow, DeviceState.Active)
+                 .Select(d => new DeviceInfo(d.ID, d.FriendlyName))
+                 .OrderBy(d => d.Name)
+                 .ToList();
+    }
+
+    public static string? DefaultDeviceId(DataFlow flow, Role role)
+    {
+        try
+        {
+            using var en = new MMDeviceEnumerator();
+            return en.GetDefaultAudioEndpoint(flow, role).ID;
+        }
+        catch { return null; }
+    }
+
+    public static bool IsVirtualCableInput(string name) =>
+        name.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase) && !name.Contains("Output", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsVirtualCableOutput(string name) =>
+        name.Contains("CABLE Output", StringComparison.OrdinalIgnoreCase);
+
+    // ---------- Démarrage / arrêt ----------
+
+    public void Start(string? inputId, string? virtualMicId, string? monitorId,
+                      float micVolume, float soundsToMicVolume, float monitorVolume)
+    {
+        Stop();
+        Warnings.Clear();
+        _faulted = false;
+        using var en = new MMDeviceEnumerator();
+
+        // Chemin micro virtuel
+        if (virtualMicId != null)
+        {
+            try
+            {
+                var dev = en.GetDevice(virtualMicId);
+                _virtualRate = dev.AudioClient.MixFormat.SampleRate;
+                var fmt = WaveFormat.CreateIeeeFloatWaveFormat(_virtualRate, 2);
+
+                _soundsToMic = new MixingSampleProvider(fmt) { ReadFully = true };
+                _soundsMicVolume = new VolumeSampleProvider(_soundsToMic) { Volume = soundsToMicVolume };
+
+                var master = new MixingSampleProvider(fmt) { ReadFully = true };
+                // Relais Clipo : les sons tels que Discord les reçoit, AVANT l'ajout de la voix.
+                // Les aperçus (monitorOnly) ne passent pas par ici, donc pas dans la piste Clipo.
+                master.AddMixerInput(Clipo != null ? new ClipoTapSampleProvider(_soundsMicVolume, Clipo) : _soundsMicVolume);
+
+                if (inputId != null)
+                {
+                    try
+                    {
+                        var mic = StartCapture(en.GetDevice(inputId));
+                        _micVolume = new VolumeSampleProvider(FormatAdapters.ToStereo(mic, _virtualRate)) { Volume = micVolume };
+                        master.AddMixerInput(Meter(_micVolume, v => _micPeak = v));
+                    }
+                    catch (Exception ex)
+                    {
+                        Warnings.Add("Micro réel indisponible : " + Explain(ex, "ton micro"));
+                    }
+                }
+
+                _virtualOut = OpenOutput(dev, Meter(master, v => _outPeak = v));
+                Clipo?.SetFormat(_virtualRate, 2);
+                var vo = _virtualOut;
+                vo.PlaybackStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(vo, _virtualOut)) _faulted = true; };
+            }
+            catch (Exception ex)
+            {
+                Warnings.Add("Micro virtuel indisponible : " + Explain(ex, "CABLE Input"));
+                DisposeVirtualPath();
+                Clipo?.SetFormat(0, 2);
+            }
+        }
+        else
+        {
+            Warnings.Add("Aucun micro virtuel choisi : Discord n'entendra pas les sons. Installe VB-Cable (voir le guide).");
+            Clipo?.SetFormat(0, 2);
+        }
+
+        // Chemin retour casque
+        if (monitorId != null)
+        {
+            try
+            {
+                var dev = en.GetDevice(monitorId);
+                _monitorRate = dev.AudioClient.MixFormat.SampleRate;
+                var fmt = WaveFormat.CreateIeeeFloatWaveFormat(_monitorRate, 2);
+                _soundsToMonitor = new MixingSampleProvider(fmt) { ReadFully = true };
+                _monitorVolume = new VolumeSampleProvider(_soundsToMonitor) { Volume = monitorVolume };
+                _monitorOut = OpenOutput(dev, _monitorVolume);
+                var mo = _monitorOut;
+                mo.PlaybackStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(mo, _monitorOut)) _faulted = true; };
+            }
+            catch (Exception ex)
+            {
+                Warnings.Add("Casque indisponible : " + Explain(ex, "ton casque"));
+                _monitorOut?.Dispose();
+                _monitorOut = null;
+                _soundsToMonitor = null;
+                _monitorVolume = null;
+            }
+        }
+    }
+
+    private const int AUDCLNT_E_DEVICE_IN_USE = unchecked((int)0x8889000A);
+    private const int AUDCLNT_E_UNSUPPORTED_FORMAT = unchecked((int)0x88890008);
+
+    /// <summary>
+    /// Ouvre une sortie en mode partagé. Certains pilotes refusent le mode « événement » :
+    /// on réessaie alors en mode « interrogation », puis une dernière fois après une courte pause
+    /// (le temps qu'une ancienne connexion au périphérique soit libérée).
+    /// </summary>
+    private static WasapiOut OpenOutput(MMDevice device, ISampleProvider source)
+    {
+        Exception? last = null;
+        foreach (var (eventSync, delayMs) in new[] { (true, 0), (false, 0), (false, 300) })
+        {
+            if (delayMs > 0) Thread.Sleep(delayMs);
+            var output = new WasapiOut(device, AudioClientShareMode.Shared, eventSync, OutputLatencyMs);
+            try
+            {
+                output.Init(source);
+                output.Play();
+                return output;
+            }
+            catch (Exception ex)
+            {
+                output.Dispose();
+                last = ex;
+            }
+        }
+        throw last!;
+    }
+
+    /// <summary>Traduit les erreurs audio Windows les plus courantes.</summary>
+    private static string Explain(Exception ex, string what) => ex.HResult switch
+    {
+        AUDCLNT_E_DEVICE_IN_USE =>
+            $"{what} est pris en mode exclusif par une autre application (0x8889000A). " +
+            "Dans Panneau de configuration Son, Propriétés du périphérique, onglet Avancé : décoche « Autoriser les applications à prendre le contrôle exclusif », puis relance Echobox.",
+        AUDCLNT_E_UNSUPPORTED_FORMAT => $"format audio de {what} non pris en charge (0x88890008).",
+        _ => $"{ex.Message} (0x{ex.HResult:X8})"
+    };
+
+    private ISampleProvider StartCapture(MMDevice device)
+    {
+        _capture = new WasapiCapture(device, true, 20);
+        var wf = _capture.WaveFormat;
+        // Le format partagé WASAPI est presque toujours du float 32 bits « extensible » ;
+        // on le ramène à un format simple que NAudio sait convertir.
+        bool isFloat = wf.Encoding == WaveFormatEncoding.IeeeFloat ||
+                       (wf.Encoding == WaveFormatEncoding.Extensible && wf.BitsPerSample == 32);
+        var plain = isFloat
+            ? WaveFormat.CreateIeeeFloatWaveFormat(wf.SampleRate, wf.Channels)
+            : new WaveFormat(wf.SampleRate, wf.BitsPerSample, wf.Channels);
+
+        var buffer = new BufferedWaveProvider(plain)
+        {
+            DiscardOnBufferOverflow = true,
+            BufferDuration = TimeSpan.FromMilliseconds(500),
+            ReadFully = true // silence quand le tampon est vide : le mélangeur ne s'arrête jamais
+        };
+        _micBuffer = buffer;
+        _capture.DataAvailable += (_, e) =>
+        {
+            if (buffer.BufferedDuration > MaxMicLatency) buffer.ClearBuffer();
+            buffer.AddSamples(e.Buffer, 0, e.BytesRecorded);
+        };
+        var cap = _capture;
+        cap.RecordingStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(cap, _capture)) _faulted = true; };
+        _capture.StartRecording();
+        return buffer.ToSampleProvider();
+    }
+
+    public void Stop()
+    {
+        StopAll();
+        _micPeak = 0;
+        _outPeak = 0;
+        _capture?.StopRecording();
+        _capture?.Dispose();
+        _capture = null;
+        _micBuffer = null;
+        DisposeVirtualPath();
+        _monitorOut?.Stop();
+        _monitorOut?.Dispose();
+        _monitorOut = null;
+        _soundsToMonitor = null;
+        _monitorVolume = null;
+    }
+
+    private void DisposeVirtualPath()
+    {
+        _virtualOut?.Stop();
+        _virtualOut?.Dispose();
+        _virtualOut = null;
+        _soundsToMic = null;
+        _soundsMicVolume = null;
+        _micVolume = null;
+    }
+
+    // ---------- Lecture ----------
+
+    /// <summary>
+    /// Joue un son sur les deux chemins. Relancer un son déjà en cours le redémarre
+    /// (hypothèse : on évite l'empilement en cas d'appuis répétés).
+    /// </summary>
+    public void Play(string soundId, CachedSound sound) => Play(soundId, sound, PlaybackOptions.Default);
+
+    /// <param name="monitorOnly">true = aperçu : seulement dans le casque, pas vers Discord.</param>
+    public void Play(string soundId, CachedSound sound, PlaybackOptions options, bool monitorOnly = false)
+    {
+        lock (_lock)
+        {
+            StopSoundLocked(soundId);
+            var instances = new List<CachedSoundSampleProvider>();
+            if (_soundsToMic != null && !monitorOnly)
+            {
+                var p = new CachedSoundSampleProvider(sound, options);
+                instances.Add(p);
+                _soundsToMic.AddMixerInput(FormatAdapters.ToStereo(p, _virtualRate));
+            }
+            if (_soundsToMonitor != null)
+            {
+                var p = new CachedSoundSampleProvider(sound, options);
+                instances.Add(p);
+                _soundsToMonitor.AddMixerInput(FormatAdapters.ToStereo(p, _monitorRate));
+            }
+            _playing[soundId] = instances;
+        }
+    }
+
+    /// <summary>Identifiants des sons en cours de lecture (pour les mettre en évidence).</summary>
+    public HashSet<string> PlayingIds()
+    {
+        lock (_lock)
+        {
+            foreach (var id in _playing.Where(kv => kv.Value.All(p => p.Finished)).Select(kv => kv.Key).ToList())
+                _playing.Remove(id);
+            return _playing.Keys.ToHashSet();
+        }
+    }
+
+    public void StopSound(string soundId)
+    {
+        lock (_lock) StopSoundLocked(soundId);
+    }
+
+    private void StopSoundLocked(string soundId)
+    {
+        if (_playing.Remove(soundId, out var list))
+            foreach (var p in list) p.Stop();
+    }
+
+    public void StopAll()
+    {
+        lock (_lock)
+        {
+            foreach (var list in _playing.Values)
+                foreach (var p in list) p.Stop();
+            _playing.Clear();
+        }
+    }
+
+    // ---------- Volumes (modifiables en direct) ----------
+
+    public void SetMicVolume(float v) { if (_micVolume != null) _micVolume.Volume = v; }
+    public void SetSoundsToMicVolume(float v) { if (_soundsMicVolume != null) _soundsMicVolume.Volume = v; }
+    public void SetMonitorVolume(float v) { if (_monitorVolume != null) _monitorVolume.Volume = v; }
+
+    public void Dispose() => Stop();
+}

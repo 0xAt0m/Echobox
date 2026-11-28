@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Uniquement pour l'icône de la zone de notification (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Echobox</AssemblyName>
+    <RootNamespace>Echobox</RootNamespace>
+    <Product>Echobox</Product>
+    <!-- Permet de compiler depuis une machine non Windows (vérification). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Version>0.6.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF et WinForms définissent des types de même nom : pas d'usings implicites WinForms. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Logo intégré : icône des fenêtres, de la barre des tâches et de la zone de notification. -->
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+</Project>

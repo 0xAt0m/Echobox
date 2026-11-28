@@ -1,2 +1,153 @@
-# Echobox
-Application de soundboard
+# Echobox (v0.6)
+
+Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
+
+## Comment ça marche
+
+```
+Ton vrai micro ───────────┐
+                          ├─► mélange ─► « CABLE Input » ═══► « CABLE Output » ─► Discord (entrée)
+Sons d'Echobox ──────────┤
+                          └─► ton casque (retour des sons uniquement, pas de ta voix)
+```
+
+L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Cable. Discord écoute le bout « CABLE Output » du câble comme s'il s'agissait d'un micro. Ta voix et les sons passent ensemble, à tout moment.
+
+## Pile technique choisie
+
+| Choix | Pourquoi |
+|---|---|
+| **C# / .NET 8 + WPF** | Natif Windows, léger, exe unique, accès direct aux API Win32 (raccourcis globaux). |
+| **NAudio 2.2.1** (WASAPI) | Bibliothèque audio .NET de référence : capture micro, sortie vers *deux* périphériques différents en même temps, mélange en temps réel, MP3/WAV/M4A/FLAC. |
+| **VB-Cable** (gratuit) | Écrire un vrai pilote de micro virtuel demande un pilote noyau signé. VB-Cable fait exactement ça et est standard chez les streamers. |
+| **RegisterHotKey** (Win32) | Raccourcis qui marchent même quand l'appli est réduite ou qu'un jeu est au premier plan. |
+
+## Installation
+
+1. **Installer VB-Cable** : <https://vb-audio.com/Cable/> → télécharger, extraire, lancer `VBCABLE_Setup_x64.exe` **en administrateur**, puis redémarrer le PC.
+2. **Installer le SDK .NET 8** : <https://dotnet.microsoft.com/download/dotnet/8.0> (« SDK x64 » pour Windows).
+3. **Installer** : soit télécharger `Echobox-win-x64.zip` depuis la dernière [release](../../releases/latest), le décompresser dans `%LOCALAPPDATA%\Programs\Echobox` et lancer `Echobox.exe` (nécessite le [runtime .NET 8 Desktop](https://dotnet.microsoft.com/download/dotnet/8.0)) ; soit, depuis le code source, double-clic sur `install.bat`, qui compile, ferme Echobox si elle tourne (et l'ancienne Soundboard), supprime l'ancienne installation, installe dans `%LOCALAPPDATA%\Programs\Echobox` et crée les raccourcis « Echobox » sur le Bureau et dans le menu Démarrer.
+
+**Démarrage automatique** : Echobox se lance avec Windows, réduite dans la zone de notification (icône près de l'horloge). Ta voix et les sons passent dans Discord sans ouvrir la fenêtre. Fermer la fenêtre la garde active ; pour quitter vraiment : clic droit sur l'icône → « Quitter ». Tout se règle dans **Paramètres → Démarrage et arrière-plan**.
+
+Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : il ne peut ni capter ton micro ni recevoir tes raccourcis clavier. Une appli lancée à l'ouverture de session, discrète dans la zone de notification, est la bonne solution (c'est ce que font Discord ou Voicemeeter).
+
+**Surveillance** : si ton casque sans fil s'éteint puis se rallume, si un périphérique est débranché/rebranché ou après une mise en veille, l'audio est relancé tout seul (nouvel essai toutes les 5 à 60 s tant que le périphérique manque). La pastille en bas à gauche indique l'état : vert = actif, orange = à vérifier, rouge = Discord ne reçoit rien.
+
+**Désinstaller** : `uninstall.bat` (garde tes sons et réglages).
+
+**Mise à jour** : décompresse la nouvelle version n'importe où et relance son `install.bat`. Il remplace la version installée au même endroit ; tes sons, icônes, raccourcis et réglages (`%APPDATA%\Echobox`) sont conservés. Tu peux ensuite supprimer le dossier décompressé.
+
+## Réglages
+
+**Dans Echobox** (choisis automatiquement au premier lancement, à vérifier) :
+- *Mon vrai micro* : ton micro (casque, micro USB…). **Pas** « CABLE Output ».
+- *Micro virtuel (vers Discord)* : **CABLE Input (VB-Audio Virtual Cable)**.
+- *Retour des sons (casque)* : ton casque.
+
+**Dans Discord** → Paramètres → Voix et vidéo :
+- *Périphérique d'entrée* : **CABLE Output (VB-Audio Virtual Cable)**.
+- *Suppression du bruit* : **désactivée** (Krisp supprime les sons qui ne sont pas de la voix).
+- *Annulation de l'écho* : désactivée si les sons sont coupés ou hachés.
+- *Sensibilité d'entrée* : en automatique, Discord peut couper le début des sons ; règle-la manuellement si besoin, ou utilise « Appuyer pour parler » en sachant que les sons ne passeront que touche enfoncée.
+
+**Dans Windows** : ne mets pas « CABLE Output » comme sortie par défaut et n'active pas « Écouter ce périphérique » dessus (sinon double son).
+
+## Utilisation
+
+- **Importer** : bouton « + Importer des sons » ou glisser-déposer des fichiers (WAV, MP3, M4A, AAC, WMA, FLAC, AIFF). Les sons sont copiés dans `%APPDATA%\Echobox\sounds`.
+- **Jouer** : clic sur la tuile, ou raccourci clavier.
+- **Clic droit sur une tuile** : modifier le son, définir le raccourci, changer l'icône (PNG, JPG…), renommer, supprimer.
+- **Modifier le son** : volume propre au son (0 à 300 %, bouton « Normaliser »), début et fin (rognage), avec forme d'onde et aperçu dans le casque seulement. Le fichier d'origine n'est pas modifié : tu peux tout réinitialiser. Une tuile modifiée affiche « ✂ » et son volume.
+- **Vu-mètres** : sous « Mon vrai micro », le niveau de ta voix captée ; sous « Micro virtuel », ce qui part vers Discord.
+- **Tout arrêter** : bouton, et clic droit dessus pour lui donner un raccourci global.
+- **Paramètres → Apparence** : 5 thèmes (Sombre, Clair, Minuit, Néon, Forêt), couleur d'accent, affichage des sons en grandes tuiles, tuiles compactes ou liste.
+- **Recherche** : champ « Rechercher un son » en haut de la page Sons. Le son en cours de lecture est entouré et marqué d'une icône.
+- **Volumes** : « Ma voix », « Sons → Discord », « Sons → casque », réglables en direct (jusqu'à 200 %).
+
+Conseil raccourcis : préfère Ctrl+Alt+chiffre, les touches du pavé numérique ou F13–F24 (via un clavier ou une souris programmable). Une combinaison déjà prise par une autre appli s'affiche en rouge. Un raccourci est « consommé » par Echobox : il n'arrive plus à l'appli au premier plan.
+
+## Mises à jour automatiques
+
+À chaque démarrage, Echobox regarde la dernière release publiée sur ce dépôt GitHub. Si elle est plus récente :
+- par défaut, elle télécharge l'archive `Echobox-win-x64.zip`, vérifie son empreinte SHA-256 (`.sha256` publié à côté), remplace ses fichiers et redémarre toute seule en 2 à 3 secondes ;
+- si « Installer automatiquement les mises à jour au démarrage » est désactivé (Paramètres → Mises à jour), un bandeau propose « Installer et redémarrer ».
+
+Le bouton « Vérifier maintenant » fait la même vérification à la demande. Tes sons et réglages (`%APPDATA%\Echobox`) ne sont jamais touchés. Le dépôt doit rester **public** : la vérification utilise l'API GitHub sans jeton. Sans réseau, rien ne se passe et l'appli réessaie au prochain démarrage.
+
+### Publier une nouvelle version
+
+1. Mettre à jour `<Version>` dans `src/Echobox.csproj` (ex. `0.6.1`) et pousser sur `main`.
+2. Pousser un tag du même numéro : `git tag v0.6.1 && git push origin v0.6.1`.
+3. Le workflow `.github/workflows/release.yml` compile sur Windows et publie la release avec l'archive et son empreinte. Les copies installées la récupèrent à leur prochain démarrage.
+
+Le numéro du tag fait foi : c'est lui qui est inscrit dans l'exe publié.
+
+## Renommage en Echobox (v0.6)
+
+L'application s'appelait « Soundboard ». Au premier lancement de la v0.6, les sons, icônes, raccourcis et réglages de `%APPDATA%\SoundboardW11` sont repris automatiquement dans `%APPDATA%\Echobox`, et l'ancienne entrée de démarrage automatique est supprimée. `install.bat` supprime aussi l'ancien dossier d'installation et les anciens raccourcis. Dans Clipo, remplace `Soundboard.exe` par `Echobox.exe` dans Réglages → Son → Application de la piste Soundboard.
+
+## Clipo (piste « Soundboard » des clips)
+
+Depuis la v0.5, Echobox publie pour [Clipo](https://github.com/0xAt0m/Clipo) (0.5 ou plus) une copie des **sons seuls, sans ta voix**. Clipo s'y connecte tout seul ; rien à régler. L'état est visible dans **Paramètres → Clipo**.
+
+- **Tube nommé** : `\\.\pipe\SoundboardW11.Clipo`, serveur côté Echobox, écriture seule, utilisateur courant uniquement, un seul client, reconnexion automatique. Il démarre avec l'application, même réduite dans la zone de notification, et survit aux relances du moteur audio.
+- **Point de branchement** : `ClipoTapSampleProvider` enveloppe `_soundsMicVolume` dans `AudioEngine.Start`, c'est-à-dire les sons tels que Discord les reçoit, **avant** l'ajout de la voix. Les aperçus de l'éditeur de son (casque seulement) n'y figurent pas, et le volume du casque n'a pas d'effet sur la piste.
+- **Protocole v1** (petit-boutiste) : en-tête de 16 octets envoyé à chaque connexion : `SBCL` · version `1` (u16) · canaux `2` (u16) · fréquence du mélangeur (u32, ex. 48000) · format `1` = flottant 32 bits (u16) · réservé `0` (u16). Puis les échantillons entrelacés G, D, G, D… en continu, silence compris. Si la fréquence change (autre périphérique), la connexion est fermée et Clipo relit un nouvel en-tête. Sans micro virtuel actif, aucune connexion n'est acceptée.
+- **Règle d'or : ne jamais bloquer le fil audio.** Le relais copie chaque bloc dans une file bornée (64 blocs) et rend la main ; si Clipo lit trop lentement, les blocs les plus anciens sont jetés et Clipo les remplace par du silence. Rien n'est copié quand Clipo n'est pas connecté.
+- **À ne pas changer sans mettre Clipo à jour** : le nom `Echobox.exe`, le nom du tube, le protocole (toute évolution = version 2, à coordonner avec `core/src/soundboard.rs` de Clipo), le mode partagé (jamais exclusif), une seule sortie audio par processus.
+- Pas de retard ajouté côté Echobox : Clipo compense déjà 40 ms (réglable dans Clipo).
+
+## Dépannage
+
+**Je n'entends plus aucun son du PC (sauf Discord).** L'installation de VB-Cable a mis « CABLE Input » comme sortie par défaut de Windows. Tout le son du PC part alors dans le câble, donc vers le micro Discord, et plus rien n'arrive au casque. Correction : Paramètres Windows → Système → Son → **Sortie** : choisis ton casque. Vérifie aussi **Entrée** : ton vrai micro, pas « CABLE Output ». Depuis la v0.1.2, Echobox affiche une alerte et un bouton « Ouvrir les paramètres son » dans ce cas.
+
+**Mes amis ne m'entendent plus quand Discord est sur « CABLE Output ».** C'est normal si Echobox est fermée : c'est elle qui fait passer ta voix dans le câble. Laisse-la ouverte (réduite si tu veux). Si elle est ouverte, regarde les vu-mètres en parlant :
+- la barre sous « Mon vrai micro » ne bouge pas : mauvais micro choisi dans la liste, ou Windows bloque l'accès (Paramètres → Confidentialité et sécurité → Microphone → « Autoriser les applications de bureau à accéder au microphone » doit être activé) ;
+- elle bouge, mais pas celle sous « Micro virtuel » : vérifie que « Micro virtuel » est sur « CABLE Input » et que « Ma voix » n'est pas à 0 % ;
+- les deux bougent : le problème est côté Discord (entrée sur « CABLE Output », sensibilité d'entrée, ou redémarre Discord après l'installation de VB-Cable). Paramètres Windows → Son → Entrée → « CABLE Output » doit aussi montrer un niveau quand tu parles.
+
+**« Micro virtuel indisponible : 0x8889000A ».** Une autre application tient « CABLE Input » en mode exclusif. Ouvre le Panneau de configuration Son (Win+R, tape `mmsys.cpl`) :
+- onglet **Lecture** → « CABLE Input » → Propriétés → **Avancé** → décoche « Autoriser les applications à prendre le contrôle exclusif de ce périphérique » ;
+- onglet **Enregistrement** → « CABLE Output » → même réglage.
+Puis ferme les applis audio qui pourraient l'utiliser et relance Echobox. Echobox réessaie aussi d'elle-même quand tu reviens sur sa fenêtre.
+
+**Discord n'entend pas les sons.** Vérifie l'entrée Discord (« CABLE Output ») et désactive la suppression du bruit.
+
+## Hypothèses de ce prototype (à valider)
+
+1. **Relancer un son en cours le redémarre** au lieu de le superposer à lui-même. Plusieurs sons *différents* peuvent jouer en même temps.
+2. **Ta voix n'est pas renvoyée dans ton casque**, seulement les sons.
+3. Le micro virtuel s'appuie sur **VB-Cable** plutôt qu'un pilote maison.
+4. L'édition est non destructive : réglages enregistrés dans la config, fichier intact. Le volume du son s'ajoute aux volumes globaux.
+5. Une seule instance à la fois : la relancer ré-affiche la fenêtre de celle qui tourne déjà.
+6. La piste Clipo suit ce que Discord reçoit (sons après le volume « Sons vers Discord ») ; les aperçus casque n'y sont pas.
+
+## Limites connues / prochaines étapes possibles
+
+- Pas testé sur un vrai PC Windows : le code C# compile, mais la partie XAML et l'audio n'ont pas pu être exécutés depuis l'environnement de développement.
+- Pas de réorganisation des tuiles par glisser-déposer.
+- Les gros fichiers (plusieurs minutes) sont chargés entièrement en mémoire.
+- Si un périphérique est débranché, il faut le re-sélectionner dans la liste.
+
+## Structure
+
+```
+src/
+  Echobox.csproj         projet .NET 8 WPF
+  App.xaml(.cs)          couleurs et styles
+  MainWindow.xaml(.cs)   interface, import, menus, raccourcis
+  Dialogs.cs             saisie de raccourci, renommage
+  SoundEditWindow.cs     édition d'un son (volume, rognage, forme d'onde)
+  ThemeManager.cs        thèmes, couleur d'accent, barre de titre Windows 11
+  TrayIcon.cs            icône de la zone de notification
+  AutoStart.cs           lancement à l'ouverture de session (clé Run de l'utilisateur)
+  Audio/DeviceWatcher.cs détection des périphériques branchés / débranchés
+  Updater.cs             mise à jour automatique depuis les releases GitHub
+  Audio/ClipoStream.cs   tube nommé pour Clipo (protocole v1) et relais « sons seuls »
+  HotkeyManager.cs       raccourcis globaux (RegisterHotKey)
+  Models.cs              configuration (%APPDATA%\Echobox\config.json)
+  Audio/AudioEngine.cs   capture micro, mélange, deux sorties
+  Audio/CachedSound.cs   sons décodés en mémoire
+  Audio/FormatAdapters.cs conversion mono/stéréo et fréquence
+```
