@@ -78,10 +78,9 @@ Le bouton « Vérifier maintenant » fait la même vérification à la demande. 
 ### Publier une nouvelle version
 
 1. Mettre à jour `<Version>` dans `src/Echobox.csproj` (ex. `0.6.1`) et pousser sur `main`.
-2. Pousser un tag du même numéro : `git tag v0.6.1 && git push origin v0.6.1`.
-3. Le workflow `.github/workflows/release.yml` compile sur Windows et publie la release avec l'archive et son empreinte. Les copies installées la récupèrent à leur prochain démarrage.
+2. Le workflow `.github/workflows/release.yml` voit qu'il n'existe pas encore de release `v0.6.1` : il compile sur Windows, crée le tag et publie la release avec l'archive et son empreinte. Les copies installées la récupèrent à leur prochain démarrage.
 
-Le numéro du tag fait foi : c'est lui qui est inscrit dans l'exe publié.
+Un push sans changement de version ne publie rien. Le workflow peut aussi être relancé à la main (onglet Actions → Release → Run workflow).
 
 ## Renommage en Echobox (v0.6)
 
