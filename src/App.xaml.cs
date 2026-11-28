@@ -17,6 +17,9 @@ public partial class App : Application
         // Une seule instance d'Echobox à la fois. Relancer l'appli (raccourci du Bureau…) ré-affiche
         // simplement la fenêtre de celle qui tourne déjà dans la zone de notification.
         var justUpdated = e.Args.Contains(Updater.UpdatedArg);
+        // Arrête l'ancienne « Soundboard » et les copies plus anciennes d'Echobox encore lancées :
+        // elles garderaient les raccourcis clavier, le micro virtuel et le tube Clipo.
+        LegacyCleanup.StopOldInstances();
         _singleInstance = new Mutex(false, MutexName);
         try
         {
@@ -31,6 +34,8 @@ public partial class App : Application
             return;
         }
         if (justUpdated) Updater.CleanupOldFiles();
+        // Désinstalle l'ancienne version (dossier, raccourcis) sans toucher aux données.
+        _ = Task.Run(LegacyCleanup.RemoveOldInstallAndFixShortcuts);
 
         DispatcherUnhandledException += (_, args) =>
         {

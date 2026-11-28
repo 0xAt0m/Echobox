@@ -1,4 +1,4 @@
-# Echobox (v0.6)
+# Echobox (v0.6.1)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -84,7 +84,7 @@ Un push sans changement de version ne publie rien. Le workflow peut aussi être 
 
 ## Renommage en Echobox (v0.6)
 
-L'application s'appelait « Soundboard ». Au premier lancement de la v0.6, les sons, icônes, raccourcis et réglages de `%APPDATA%\SoundboardW11` sont repris automatiquement dans `%APPDATA%\Echobox`, et l'ancienne entrée de démarrage automatique est supprimée. `install.bat` supprime aussi l'ancien dossier d'installation et les anciens raccourcis. Dans Clipo, remplace `Soundboard.exe` par `Echobox.exe` dans Réglages → Son → Application de la piste Soundboard.
+L'application s'appelait « Soundboard ». Au premier lancement de la v0.6, les sons, icônes, raccourcis et réglages de `%APPDATA%\SoundboardW11` sont repris automatiquement dans `%APPDATA%\Echobox`, et l'ancienne entrée de démarrage automatique est supprimée. Depuis la v0.6.1, Echobox désinstalle elle-même les versions antérieures à chaque démarrage, quelle que soit la façon dont elle a été installée (zip de la release, `install.bat` ou mise à jour automatique) : elle arrête l'ancienne Soundboard ou une copie plus ancienne d'Echobox, supprime `%LOCALAPPDATA%\Programs\SoundboardW11`, les raccourcis « Soundboard » et l'ancien démarrage automatique, et crée le raccourci « Echobox » du menu Démarrer (et du Bureau s'il y en avait un). Les données ne sont jamais supprimées. Dans Clipo, remplace `Soundboard.exe` par `Echobox.exe` dans Réglages → Son → Application de la piste Soundboard.
 
 ## Clipo (piste « Soundboard » des clips)
 
@@ -145,6 +145,7 @@ src/
   Updater.cs             mise à jour automatique depuis les releases GitHub
   Audio/ClipoStream.cs   tube nommé pour Clipo (protocole v1) et relais « sons seuls »
   HotkeyManager.cs       raccourcis globaux (RegisterHotKey)
+  LegacyCleanup.cs       désinstallation des versions antérieures
   Models.cs              configuration (%APPDATA%\Echobox\config.json)
   Audio/AudioEngine.cs   capture micro, mélange, deux sorties
   Audio/CachedSound.cs   sons décodés en mémoire
