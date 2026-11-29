@@ -11,6 +11,8 @@ echo [1/5] Compilation...
 if exist "%BUILD%" rmdir /s /q "%BUILD%"
 dotnet publish src -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%BUILD%" --nologo -v q
 if errorlevel 1 (echo. & echo La compilation a echoue. & pause & exit /b 1)
+rem Reduction de bruit : rnnoise.dll (compilee par native\build-rnnoise.sh, ou reprise de la version installee).
+if exist "native\bin\rnnoise.dll" (copy /y "native\bin\rnnoise.dll" "%BUILD%\" >nul) else if exist "%DEST%\rnnoise.dll" (copy /y "%DEST%\rnnoise.dll" "%BUILD%\" >nul) else (echo Note : rnnoise.dll absente, la reduction de bruit sera indisponible. Installe plutot la release GitHub.)
 echo [2/5] Fermeture de la version en cours d'execution...
 taskkill /IM Echobox.exe /F >nul 2>&1
 taskkill /IM Soundboard.exe /F >nul 2>&1

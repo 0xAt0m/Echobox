@@ -26,9 +26,34 @@ public sealed class SoundTile : INotifyPropertyChanged
     public string HotkeyText { get; init; } = "";
     public string ShortHotkeyText => Item.Hotkey?.ToString() ?? "";
     public Brush HotkeyBrush { get; init; } = Brushes.Gray;
-    public string Tooltip => "Clic : jouer · Clic droit : modifier, raccourci, icône, renommer, supprimer";
+    public int TargetLufs { get; init; } = Loudness.DefaultTarget;
+    public string Tooltip => LevelLine + "Clic : jouer · Clic droit : modifier, raccourci, icône, renommer, supprimer";
     public string CompactTooltip => $"{Item.Name}\n{Tooltip}";
-    public string EditedText => Item.IsEdited ? $"✂ {Item.Volume:P0}" : "";
+
+    /// <summary>Ligne d'info sous le nom : volume perçu, puis volume réglé si le son a été modifié.</summary>
+    public string EditedText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Item.EffectiveLufs is double l) parts.Add($"{l:0} LUFS");
+            if (Item.IsEdited) parts.Add($"✂ {Item.Volume:P0}");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private string LevelLine
+    {
+        get
+        {
+            if (Item.EffectiveLufs is not double l) return "";
+            var diff = l - TargetLufs;
+            var verdict = Math.Abs(diff) < 1 ? "au niveau visé"
+                        : diff > 0 ? $"{diff:0.0} dB au-dessus du niveau visé" : $"{-diff:0.0} dB en dessous du niveau visé";
+            var peak = Item.MeasuredPeakDb is double p ? $", pic {p + 20 * Math.Log10(Math.Max(Item.Volume, 1e-6)):+0.0;-0.0} dBFS" : "";
+            return $"Volume perçu : {l:0.0} LUFS ({verdict}{peak})\n";
+        }
+    }
 
     private bool _isPlaying;
     public bool IsPlaying
@@ -107,6 +132,7 @@ public partial class MainWindow : Window
         SndVolSlider.Value = _config.SoundsToMicVolume;
         MonVolSlider.Value = _config.MonitorVolume;
         UpdateVolumeLabels();
+        InitMixControls();
 
         AutoStartCheck.IsChecked = _config.AutoStart;
         StartMinimizedCheck.IsChecked = _config.StartMinimized;
@@ -512,6 +538,164 @@ public partial class MainWindow : Window
         MonVolLabel.Text = $"Sons dans le casque · {MonVolSlider.Value:P0}";
     }
 
+    // ---------- Voix et mixage ----------
+
+    private void InitMixControls()
+    {
+        NoiseSuppressionCheck.IsChecked = _config.NoiseSuppression;
+        NoiseGateCheck.IsChecked = _config.NoiseGate;
+        GateSlider.Value = _config.NoiseGateThresholdDb;
+        DuckingCheck.IsChecked = _config.Ducking;
+        DuckSlider.Value = _config.DuckingDb;
+        LimiterCheck.IsChecked = _config.Limiter;
+        if (!AudioEngine.NoiseSuppressionAvailable)
+        {
+            NoiseSuppressionCheck.IsEnabled = false;
+            NoiseSuppressionCaption.Text = "Indisponible : le fichier rnnoise.dll manque à côté d'Echobox.exe. Réinstalle la dernière version depuis GitHub.";
+        }
+
+        LoudnessTargetCombo.Items.Clear();
+        foreach (var t in Loudness.Targets)
+        {
+            var label = t switch
+            {
+                -14 => "−14 LUFS · fort",
+                -18 => "−18 LUFS · conseillé avec la voix",
+                -23 => "−23 LUFS · doux (EBU R128)",
+                _ => $"{t} LUFS".Replace("-", "−")
+            };
+            var item = new ComboBoxItem { Content = label, Tag = t };
+            LoudnessTargetCombo.Items.Add(item);
+            if (t == _config.LoudnessTarget) LoudnessTargetCombo.SelectedItem = item;
+        }
+        if (LoudnessTargetCombo.SelectedItem == null)
+            LoudnessTargetCombo.SelectedIndex = Array.IndexOf(Loudness.Targets, Loudness.DefaultTarget);
+        ApplyMixSettings();
+    }
+
+    private void ApplyMixSettings()
+    {
+        var m = _engine.Settings;
+        m.NoiseSuppression = _config.NoiseSuppression;
+        m.NoiseGate = _config.NoiseGate;
+        m.GateThresholdDb = _config.NoiseGateThresholdDb;
+        m.Ducking = _config.Ducking;
+        m.DuckingDb = _config.DuckingDb;
+        m.Limiter = _config.Limiter;
+        GateLabel.Text = $"Seuil : {_config.NoiseGateThresholdDb:0} dB";
+        DuckLabel.Text = $"Baisse : {_config.DuckingDb:0} dB";
+        GatePanel.IsEnabled = _config.NoiseGate;
+        DuckPanel.IsEnabled = _config.Ducking;
+        GatePanel.Opacity = _config.NoiseGate ? 1 : 0.45;
+        DuckPanel.Opacity = _config.Ducking ? 1 : 0.45;
+    }
+
+    private void Mix_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.NoiseSuppression = NoiseSuppressionCheck.IsChecked == true;
+        _config.NoiseGate = NoiseGateCheck.IsChecked == true;
+        _config.Ducking = DuckingCheck.IsChecked == true;
+        _config.Limiter = LimiterCheck.IsChecked == true;
+        ApplyMixSettings();
+        ConfigStore.Save(_config);
+    }
+
+    private void MixSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        _config.NoiseGateThresholdDb = (float)GateSlider.Value;
+        _config.DuckingDb = (float)DuckSlider.Value;
+        ApplyMixSettings();
+        ConfigStore.Save(_config);
+    }
+
+    // ---------- Volume perçu des sons ----------
+
+    private void LoudnessTarget_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || LoudnessTargetCombo.SelectedItem is not ComboBoxItem { Tag: int t }) return;
+        _config.LoudnessTarget = t;
+        ConfigStore.Save(_config);
+        RefreshTiles();
+    }
+
+    private bool _measuring;
+
+    /// <summary>Mesure en arrière-plan les sons pas encore mesurés (import, rognage modifié, ancienne version).</summary>
+    private void MeasureMissingInBackground()
+    {
+        if (_measuring) return;
+        var todo = _config.Sounds.Where(s => !s.MeasurementValid).Select(s => (s, s.TrimStartMs, s.TrimEndMs, s.TrimKey)).ToList();
+        if (todo.Count == 0) return;
+        _measuring = true;
+        Task.Run(() =>
+        {
+            var results = new List<(SoundItem item, LoudnessInfo m, string key)>();
+            foreach (var (s, start, end, key) in todo)
+            {
+                if (TryLoad(s) is { } sound)
+                {
+                    try { results.Add((s, sound.MeasureLoudness(start, end), key)); } catch { }
+                }
+            }
+            Dispatcher.BeginInvoke(() =>
+            {
+                _measuring = false;
+                foreach (var (s, m, key) in results.Where(r => r.item.TrimKey == r.key))
+                    StoreMeasurement(s, m, key);
+                if (results.Count > 0) { ConfigStore.Save(_config); RefreshTiles(); }
+            });
+        });
+    }
+
+    private static void StoreMeasurement(SoundItem s, LoudnessInfo m, string key)
+    {
+        s.MeasuredLufs = m.Lufs;
+        s.MeasuredPeakDb = m.PeakDb;
+        s.MeasuredFor = key;
+    }
+
+    private async void NormalizeAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (_config.Sounds.Count == 0) { NormalizeStatus.Text = "Aucun son à normaliser."; return; }
+        var target = _config.LoudnessTarget;
+        if (MessageBox.Show(this,
+                $"Régler le volume de tous les sons pour qu'ils paraissent aussi forts les uns que les autres ({target} LUFS) ?\n\n" +
+                "Le volume de chaque son est remplacé ; le rognage et les fichiers ne changent pas.",
+                "Echobox", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        NormalizeAllButton.IsEnabled = false;
+        NormalizeStatus.Text = "Mesure des sons…";
+        var items = _config.Sounds.Select(s => (s, s.TrimStartMs, s.TrimEndMs, s.TrimKey)).ToList();
+        var results = await Task.Run(() => items.Select(x =>
+        {
+            LoudnessInfo? m = null;
+            if (TryLoad(x.s) is { } sound) { try { m = sound.MeasureLoudness(x.TrimStartMs, x.TrimEndMs); } catch { } }
+            return (x.s, m, x.TrimKey);
+        }).ToList());
+
+        int done = 0, limited = 0, failed = 0, silent = 0;
+        foreach (var (s, m, key) in results)
+        {
+            if (m is not { } mm || s.TrimKey != key) { failed++; continue; }
+            StoreMeasurement(s, mm, key);
+            if (mm.IsSilent) { silent++; continue; }
+            s.Volume = (float)Loudness.GainFor(mm, target, SoundEditWindow.MaxVolume, out var lim);
+            done++;
+            if (lim) limited++;
+        }
+        ConfigStore.Save(_config);
+        RefreshTiles();
+        NormalizeAllButton.IsEnabled = true;
+
+        var msg = $"{done} son{(done > 1 ? "s" : "")} réglé{(done > 1 ? "s" : "")} sur {target} LUFS.";
+        if (limited > 0) msg += $" {limited} n'y arrive{(limited > 1 ? "nt" : "")} pas sans saturer et reste{(limited > 1 ? "nt" : "")} un peu en dessous (voir le détail sur la tuile).";
+        if (silent > 0) msg += $" {silent} silencieux ignoré{(silent > 1 ? "s" : "")}.";
+        if (failed > 0) msg += $" {failed} illisible{(failed > 1 ? "s" : "")}.";
+        NormalizeStatus.Text = msg;
+    }
+
     // ---------- Apparence ----------
 
     private void BuildAppearanceChoices()
@@ -855,13 +1039,14 @@ public partial class MainWindow : Window
         var sound = TryLoad(s);
         if (sound == null) { ShowInfo($"Impossible de lire « {s.Name} »."); return; }
         const string previewId = "__preview__";
-        var dlg = new SoundEditWindow(s, sound,
+        var dlg = new SoundEditWindow(s, sound, _config.LoudnessTarget,
             opts => _engine.Play(previewId, sound, opts, monitorOnly: true),
             () => _engine.StopSound(previewId)) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         s.Volume = dlg.Volume;
         s.TrimStartMs = dlg.TrimStartMs;
         s.TrimEndMs = dlg.TrimEndMs;
+        if (dlg.Measured is { } m) StoreMeasurement(s, m, dlg.MeasuredFor);
         ConfigStore.Save(_config);
         RefreshTiles();
     }
@@ -962,7 +1147,8 @@ public partial class MainWindow : Window
                 HotkeyText = x.s.Hotkey == null ? "pas de raccourci"
                            : _hotkeyConflicts.Contains(x.s.Id) ? $"{x.s.Hotkey} (déjà pris)" : x.s.Hotkey.ToString(),
                 HotkeyBrush = _hotkeyConflicts.Contains(x.s.Id) ? Red : muted,
-                IsPlaying = playing.Contains(x.s.Id)
+                IsPlaying = playing.Contains(x.s.Id),
+                TargetLufs = _config.LoudnessTarget
             }).ToList();
         Tiles.ItemsSource = _tiles;
 
@@ -970,6 +1156,7 @@ public partial class MainWindow : Window
         SoundCount.Text = n == 0 ? "Glisse des fichiers audio dans la fenêtre pour commencer"
                         : filter.Length > 0 ? $"{_tiles.Count} sur {n} sons"
                         : $"{n} son{(n > 1 ? "s" : "")} · clic pour jouer, clic droit pour modifier";
+        MeasureMissingInBackground();
         EmptyHint.Visibility = _tiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyHintText.Text = n == 0
             ? "Aucun son pour l'instant.\nGlisse des fichiers audio ici ou clique sur « Importer »."

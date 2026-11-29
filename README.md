@@ -1,14 +1,15 @@
-# Echobox (v0.6.1)
+# Echobox (v0.7)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
 ## Comment ça marche
 
 ```
-Ton vrai micro ───────────┐
-                          ├─► mélange ─► « CABLE Input » ═══► « CABLE Output » ─► Discord (entrée)
-Sons d'Echobox ──────────┤
-                          └─► ton casque (retour des sons uniquement, pas de ta voix)
+Ton vrai micro ─► nettoyage de la voix ─┐
+   (passe-haut, réduction de bruit,       ├─► mélange ─► limiteur ─► « CABLE Input » ═══► « CABLE Output » ─► Discord
+    porte facultative)                    │
+Sons d'Echobox ─► (baissés quand tu parles, facultatif)
+              └─► ton casque (retour des sons uniquement, pas de ta voix)
 ```
 
 L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Cable. Discord écoute le bout « CABLE Output » du câble comme s'il s'agissait d'un micro. Ta voix et les sons passent ensemble, à tout moment.
@@ -20,6 +21,7 @@ L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Ca
 | **C# / .NET 8 + WPF** | Natif Windows, léger, exe unique, accès direct aux API Win32 (raccourcis globaux). |
 | **NAudio 2.2.1** (WASAPI) | Bibliothèque audio .NET de référence : capture micro, sortie vers *deux* périphériques différents en même temps, mélange en temps réel, MP3/WAV/M4A/FLAC. |
 | **VB-Cable** (gratuit) | Écrire un vrai pilote de micro virtuel demande un pilote noyau signé. VB-Cable fait exactement ça et est standard chez les streamers. |
+| **RNNoise** (Xiph, BSD) | Réduction de bruit par réseau de neurones, très légère (10 ms de latence). Appliquée à la voix seule, avant le mélange : les sons ne sont jamais filtrés, contrairement à la suppression de bruit de Discord. Sources dans `native/rnnoise`, compilées en `rnnoise.dll` par la release. |
 | **RegisterHotKey** (Win32) | Raccourcis qui marchent même quand l'appli est réduite ou qu'un jeu est au premier plan. |
 
 ## Installation
@@ -47,9 +49,10 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 
 **Dans Discord** → Paramètres → Voix et vidéo :
 - *Périphérique d'entrée* : **CABLE Output (VB-Audio Virtual Cable)**.
-- *Suppression du bruit* : **désactivée** (Krisp supprime les sons qui ne sont pas de la voix).
-- *Annulation de l'écho* : désactivée si les sons sont coupés ou hachés.
-- *Sensibilité d'entrée* : en automatique, Discord peut couper le début des sons ; règle-la manuellement si besoin, ou utilise « Appuyer pour parler » en sachant que les sons ne passeront que touche enfoncée.
+- *Suppression du bruit* : **désactivée**. Krisp prend les sons pour du bruit et les coupe, ou coupe ta voix pendant un son. Echobox nettoie ta voix à sa place (Paramètres → Voix et mixage).
+- *Annulation de l'écho* : **désactivée**.
+- *Contrôle automatique du gain* : **désactivé** (il fait monter et descendre le volume pendant les sons).
+- *Sensibilité d'entrée* : en automatique, ou réglée assez bas pour que les sons passent même quand tu ne parles pas. Avec « Appuyer pour parler », les sons ne passent que touche enfoncée.
 
 **Dans Windows** : ne mets pas « CABLE Output » comme sortie par défaut et n'active pas « Écouter ce périphérique » dessus (sinon double son).
 
@@ -58,7 +61,9 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 - **Importer** : bouton « + Importer des sons » ou glisser-déposer des fichiers (WAV, MP3, M4A, AAC, WMA, FLAC, AIFF). Les sons sont copiés dans `%APPDATA%\Echobox\sounds`.
 - **Jouer** : clic sur la tuile, ou raccourci clavier.
 - **Clic droit sur une tuile** : modifier le son, définir le raccourci, changer l'icône (PNG, JPG…), renommer, supprimer.
-- **Modifier le son** : volume propre au son (0 à 300 %, bouton « Normaliser »), début et fin (rognage), avec forme d'onde et aperçu dans le casque seulement. Le fichier d'origine n'est pas modifié : tu peux tout réinitialiser. Une tuile modifiée affiche « ✂ » et son volume.
+- **Modifier le son** : volume propre au son (0 à 400 %, bouton « Normaliser »), début et fin (rognage), avec forme d'onde et aperçu dans le casque seulement. La fenêtre affiche le volume perçu (LUFS) et le pic (dBFS) de la partie gardée, avant et après ton réglage. Le fichier d'origine n'est pas modifié : tu peux tout réinitialiser. Une tuile modifiée affiche « ✂ » et son volume.
+- **Volume perçu (LUFS)** : chaque tuile affiche le volume perçu du son tel qu'il est joué (en liste et en grandes tuiles ; au survol en tuiles compactes). « Normaliser » vise ce volume perçu (norme EBU R128 / ITU-R BS.1770), et non plus le pic comme avant la v0.7 : deux sons normalisés paraissent aussi forts l'un que l'autre. Le pic reste sous −1 dBFS ; un son très dynamique qui saturerait reste donc un peu sous la cible. **Paramètres → Volume des sons** : niveau visé (−18 LUFS conseillé) et « Normaliser tous les sons ».
+- **Paramètres → Voix et mixage** : réduction de bruit de ta voix (activée), porte de bruit qui coupe ton micro sous un seuil (désactivée), baisse des sons quand tu parles (désactivée, −10 dB), limiteur à −1 dBFS sur le micro virtuel (activé). Tout se règle en direct.
 - **Vu-mètres** : sous « Mon vrai micro », le niveau de ta voix captée ; sous « Micro virtuel », ce qui part vers Discord.
 - **Tout arrêter** : bouton, et clic droit dessus pour lui donner un raccourci global.
 - **Paramètres → Apparence** : 5 thèmes (Sombre, Clair, Minuit, Néon, Forêt), couleur d'accent, affichage des sons en grandes tuiles, tuiles compactes ou liste.
@@ -113,6 +118,12 @@ Puis ferme les applis audio qui pourraient l'utiliser et relance Echobox. Echobo
 
 **Discord n'entend pas les sons.** Vérifie l'entrée Discord (« CABLE Output ») et désactive la suppression du bruit.
 
+**Ma voix disparaît pendant qu'un son joue, ou certains sons sont coupés.** C'est la suppression de bruit de Discord (Krisp) : elle prend les sons pour du bruit. Désactive-la dans Discord, ainsi que l'annulation de l'écho et le contrôle automatique du gain, et laisse Echobox nettoyer ta voix (Paramètres → Voix et mixage → Réduction de bruit). Pour qu'on t'entende mieux par-dessus un son, active « Baisser les sons quand je parle ».
+
+**Il y a un souffle ou un bruit blanc sur mon micro.** Active « Réduction de bruit de ma voix ». S'il reste un bruit quand tu te tais, active aussi « Couper mon micro quand je ne parle pas » et monte le seuil jusqu'à ce que la barre « Mon vrai micro » retombe à zéro quand tu ne parles pas.
+
+**Des sons normalisés n'ont pas le même volume.** Avant la v0.7, « Normaliser » se fiait au pic du son. Clique sur « Normaliser tous les sons » (Paramètres → Volume des sons) : ils seront réglés sur leur volume perçu.
+
 ## Hypothèses de ce prototype (à valider)
 
 1. **Relancer un son en cours le redémarre** au lieu de le superposer à lui-même. Plusieurs sons *différents* peuvent jouer en même temps.
@@ -120,7 +131,8 @@ Puis ferme les applis audio qui pourraient l'utiliser et relance Echobox. Echobo
 3. Le micro virtuel s'appuie sur **VB-Cable** plutôt qu'un pilote maison.
 4. L'édition est non destructive : réglages enregistrés dans la config, fichier intact. Le volume du son s'ajoute aux volumes globaux.
 5. Une seule instance à la fois : la relancer ré-affiche la fenêtre de celle qui tourne déjà.
-6. La piste Clipo suit ce que Discord reçoit (sons après le volume « Sons vers Discord ») ; les aperçus casque n'y sont pas.
+6. La piste Clipo suit ce que Discord reçoit (sons après le volume « Sons vers Discord ») ; les aperçus casque n'y sont pas. La baisse des sons quand tu parles et le limiteur ne s'y appliquent pas : Clipo garde les sons entiers.
+7. La baisse des sons et la porte se déclenchent sur ta voix nettoyée (détection de parole de RNNoise quand la réduction est active, sinon le niveau).
 
 ## Limites connues / prochaines étapes possibles
 
@@ -150,4 +162,9 @@ src/
   Audio/AudioEngine.cs   capture micro, mélange, deux sorties
   Audio/CachedSound.cs   sons décodés en mémoire
   Audio/FormatAdapters.cs conversion mono/stéréo et fréquence
+  Audio/Loudness.cs      volume perçu (LUFS, BS.1770) et pic, filtres biquad
+  Audio/VoiceProcessing.cs réduction de bruit (RNNoise), porte, baisse des sons, limiteur
+native/
+  rnnoise/               sources RNNoise v0.1.1 (BSD, voir COPYING)
+  build-rnnoise.sh       compile rnnoise.dll (MinGW) ; lancé par le workflow de release
 ```

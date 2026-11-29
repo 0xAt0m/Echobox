@@ -53,7 +53,25 @@ public sealed class SoundItem
     /// <summary>Fin de lecture en millisecondes ; null = jusqu'à la fin du fichier.</summary>
     public int? TrimEndMs { get; set; }
 
+    [JsonIgnore]
     public bool IsEdited => Math.Abs(Volume - 1f) > 0.001f || TrimStartMs > 0 || TrimEndMs != null;
+
+    /// <summary>Volume perçu de la partie gardée, à 100 % (LUFS). null = pas encore mesuré.</summary>
+    public double? MeasuredLufs { get; set; }
+    /// <summary>Pic de la partie gardée, à 100 % (dBFS).</summary>
+    public double? MeasuredPeakDb { get; set; }
+    /// <summary>Rognage pour lequel la mesure a été faite (« début:fin »).</summary>
+    public string? MeasuredFor { get; set; }
+
+    [JsonIgnore]
+    public string TrimKey => $"{TrimStartMs}:{TrimEndMs?.ToString() ?? "end"}";
+    [JsonIgnore]
+    public bool MeasurementValid => MeasuredLufs != null && MeasuredFor == TrimKey;
+
+    /// <summary>Volume perçu tel qu'il est joué (mesure + volume du son).</summary>
+    [JsonIgnore]
+    public double? EffectiveLufs => MeasurementValid && !double.IsInfinity(MeasuredLufs!.Value)
+        ? MeasuredLufs + 20 * Math.Log10(Math.Max(Volume, 1e-6)) : null;
 }
 
 public sealed class AppConfig
@@ -81,6 +99,17 @@ public sealed class AppConfig
     public bool CloseToTray { get; set; } = true;
     public bool TrayHintShown { get; set; }
 
+    // Voix et mixage (micro virtuel)
+    public bool NoiseSuppression { get; set; } = true;
+    public bool NoiseGate { get; set; }
+    public float NoiseGateThresholdDb { get; set; } = -50;
+    public bool Ducking { get; set; }
+    public float DuckingDb { get; set; } = -10;
+    public bool Limiter { get; set; } = true;
+
+    /// <summary>Volume perçu visé par « Normaliser » (LUFS).</summary>
+    public int LoudnessTarget { get; set; } = -18;
+
     // Mises à jour
     public bool AutoUpdate { get; set; } = true;
     public List<SoundItem> Sounds { get; set; } = new();
@@ -98,7 +127,9 @@ public static class ConfigStore
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() },
+        // Un son silencieux mesure −∞ LUFS : à écrire tel quel plutôt que de faire échouer l'enregistrement.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
     /// <summary>Ancien dossier de données (avant le renommage en Echobox).</summary>

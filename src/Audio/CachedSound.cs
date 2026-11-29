@@ -20,6 +20,17 @@ public sealed class CachedSound
             samples.AddRange(new ArraySegment<float>(buffer, 0, read));
         Samples = samples.ToArray();
     }
+
+    /// <summary>Volume perçu et pic de la partie [début, fin] du son, à 100 %.</summary>
+    public LoudnessInfo MeasureLoudness(int startMs, int? endMs)
+    {
+        var ch = Format.Channels;
+        long ToSample(int ms) => (long)ms * Format.SampleRate / 1000 * ch;
+        var total = Samples.LongLength;
+        var from = Math.Clamp(ToSample(startMs), 0, total);
+        var to = endMs is int e ? Math.Clamp(ToSample(e), from, total) : total;
+        return Loudness.Measure(Samples, ch, Format.SampleRate, from, to);
+    }
 }
 
 /// <summary>Réglages de lecture d'un son (non destructifs : le fichier n'est jamais modifié).</summary>

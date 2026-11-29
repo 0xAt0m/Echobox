@@ -15,15 +15,21 @@ public sealed class SoundEditWindow : Window
     private const int WaveWidth = 560;
     private const int WaveHeight = 110;
     private const int MinLengthMs = 50;
+    /// <summary>Volume maximal d'un son (400 % ≈ +12 dB).</summary>
+    public const double MaxVolume = 4;
 
     private readonly CachedSound _sound;
     private readonly Action<PlaybackOptions> _preview;
     private readonly Action _stopPreview;
     private readonly int _durationMs;
     private readonly float[] _peaks;
+    private readonly double _targetLufs;
+    private readonly System.Windows.Threading.DispatcherTimer _measureTimer;
+    private LoudnessInfo? _measured;
+    private string? _measuredKey;
 
     private readonly Slider _volume, _start, _end;
-    private readonly TextBlock _volumeLabel, _startLabel, _endLabel, _lengthLabel;
+    private readonly TextBlock _volumeLabel, _startLabel, _endLabel, _lengthLabel, _levelLabel;
     private readonly Image _wave;
     private readonly Rectangle _shadeLeft, _shadeRight;
     private bool _updating;
@@ -32,10 +38,18 @@ public sealed class SoundEditWindow : Window
     public int TrimStartMs => (int)_start.Value;
     /// <summary>null si la fin n'est pas rognée.</summary>
     public int? TrimEndMs => (int)_end.Value >= _durationMs ? null : (int)_end.Value;
+    private string TrimKey => $"{TrimStartMs}:{TrimEndMs?.ToString() ?? "end"}";
 
-    public SoundEditWindow(SoundItem item, CachedSound sound, Action<PlaybackOptions> preview, Action stopPreview)
+    /// <summary>Mesure de la partie gardée (à 100 %), si elle correspond au rognage final.</summary>
+    public LoudnessInfo? Measured => _measuredKey == TrimKey ? _measured : null;
+    public string MeasuredFor => TrimKey;
+
+    public SoundEditWindow(SoundItem item, CachedSound sound, double targetLufs, Action<PlaybackOptions> preview, Action stopPreview)
     {
         _sound = sound;
+        _targetLufs = targetLufs;
+        _measureTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _measureTimer.Tick += (_, _) => { _measureTimer.Stop(); MeasureNow(); RefreshLevel(); };
         _preview = preview;
         _stopPreview = stopPreview;
         var frames = sound.Samples.LongLength / sound.Format.Channels;
@@ -67,7 +81,9 @@ public sealed class SoundEditWindow : Window
         _lengthLabel = new TextBlock { Foreground = muted, Margin = new Thickness(0, 4, 0, 12) };
         root.Children.Add(_lengthLabel);
 
-        (_volumeLabel, _volume) = AddSlider(root, 0, 3, item.Volume, 0.05);
+        _levelLabel = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
+        root.Children.Add(_levelLabel);
+        (_volumeLabel, _volume) = AddSlider(root, 0, MaxVolume, Math.Min(item.Volume, MaxVolume), 0.05);
         (_startLabel, _start) = AddSlider(root, 0, _durationMs, Math.Min(item.TrimStartMs, _durationMs), 10);
         (_endLabel, _end) = AddSlider(root, 0, _durationMs, item.TrimEndMs is int e ? Math.Min(e, _durationMs) : _durationMs, 10);
 
@@ -89,7 +105,8 @@ public sealed class SoundEditWindow : Window
         }
         B("▶ Écouter", (_, _) => _preview(new PlaybackOptions(Volume, TrimStartMs, TrimEndMs)), Dock.Left);
         B("■", (_, _) => _stopPreview(), Dock.Left).ToolTip = "Arrêter l'aperçu";
-        B("Normaliser", (_, _) => Normalize(), Dock.Left).ToolTip = "Règle le volume pour que le pic de la partie gardée atteigne 100 %";
+        B("Normaliser", (_, _) => Normalize(), Dock.Left).ToolTip =
+            $"Règle le volume pour que le son paraisse aussi fort que les autres ({targetLufs:0} LUFS), sans saturer";
         B("Réinitialiser", (_, _) => { _volume.Value = 1; _start.Value = 0; _end.Value = _durationMs; }, Dock.Left);
         B("Enregistrer", (_, _) => DialogResult = true, Dock.Right, accent: true).IsDefault = true;
         B("Annuler", (_, _) => DialogResult = false, Dock.Right).IsCancel = true;
@@ -97,9 +114,15 @@ public sealed class SoundEditWindow : Window
 
         Content = root;
         _volume.ValueChanged += (_, _) => Refresh();
-        _start.ValueChanged += (_, _) => { if (!_updating && _start.Value > _end.Value - MinLengthMs) Clamp(_start, _end.Value - MinLengthMs); Refresh(); };
-        _end.ValueChanged += (_, _) => { if (!_updating && _end.Value < _start.Value + MinLengthMs) Clamp(_end, _start.Value + MinLengthMs); Refresh(); };
-        Closed += (_, _) => _stopPreview();
+        _start.ValueChanged += (_, _) => { if (!_updating && _start.Value > _end.Value - MinLengthMs) Clamp(_start, _end.Value - MinLengthMs); Refresh(); RestartMeasure(); };
+        _end.ValueChanged += (_, _) => { if (!_updating && _end.Value < _start.Value + MinLengthMs) Clamp(_end, _start.Value + MinLengthMs); Refresh(); RestartMeasure(); };
+        Closed += (_, _) => { _measureTimer.Stop(); _stopPreview(); };
+        if (item.MeasurementValid && item.MeasuredPeakDb is double pk)
+        {
+            _measured = new LoudnessInfo(item.MeasuredLufs!.Value, pk);
+            _measuredKey = item.TrimKey;
+        }
+        else MeasureNow();
         Refresh();
     }
 
@@ -120,9 +143,48 @@ public sealed class SoundEditWindow : Window
         _updating = false;
     }
 
+    private void RestartMeasure()
+    {
+        _measureTimer.Stop();
+        _measureTimer.Start();
+    }
+
+    private void MeasureNow()
+    {
+        _measured = _sound.MeasureLoudness(TrimStartMs, TrimEndMs);
+        _measuredKey = TrimKey;
+    }
+
+    /// <summary>Volume perçu et pic, à 100 % puis avec le volume choisi.</summary>
+    private void RefreshLevel()
+    {
+        if (Measured is not { } m)
+        {
+            _levelLabel.Text = "Mesure du volume perçu…";
+            return;
+        }
+        if (m.IsSilent)
+        {
+            _levelLabel.Text = "Volume perçu : partie gardée silencieuse.";
+            return;
+        }
+        var gainDb = LoudnessInfo.ToDb(Math.Max(Volume, 1e-6));
+        var lufs = m.Lufs + gainDb;
+        var peak = m.PeakDb + gainDb;
+        var diff = lufs - _targetLufs;
+        var verdict = Math.Abs(diff) < 1 ? "au niveau des autres sons"
+                    : diff > 0 ? $"{diff:0.0} dB plus fort que la cible" : $"{-diff:0.0} dB plus faible que la cible";
+        _levelLabel.Text =
+            $"Volume perçu : {lufs:0.0} LUFS ({verdict}, cible {_targetLufs:0} LUFS) · mesuré à 100 % : {m.Lufs:0.0} LUFS\n" +
+            $"Pic : {peak:+0.0;-0.0} dBFS" + (peak > Loudness.PeakCeilingDb ? " : sature, le limiteur l'adoucira dans Discord" : "");
+        _levelLabel.Foreground = peak > 0 ? new SolidColorBrush(Color.FromRgb(0xED, 0x42, 0x45))
+                                          : (Brush)Application.Current.Resources["Fg"];
+    }
+
     private void Refresh()
     {
-        _volumeLabel.Text = $"Volume du son : {_volume.Value:P0}";
+        RefreshLevel();
+        _volumeLabel.Text = $"Volume du son : {_volume.Value:P0} ({LoudnessInfo.ToDb(Math.Max(_volume.Value, 1e-6)):+0.0;-0.0} dB)";
         _startLabel.Text = $"Début : {Seconds(_start.Value)}";
         _endLabel.Text = $"Fin : {Seconds(_end.Value)}";
         _lengthLabel.Text = $"Durée gardée : {Seconds(_end.Value - _start.Value)} sur {Seconds(_durationMs)}";
@@ -136,15 +198,14 @@ public sealed class SoundEditWindow : Window
 
     private static string Seconds(double ms) => $"{ms / 1000:0.00} s";
 
+    /// <summary>Règle le volume pour atteindre la cible de volume perçu, sans dépasser le plafond de pic.</summary>
     private void Normalize()
     {
-        var ch = _sound.Format.Channels;
-        long from = (long)TrimStartMs * _sound.Format.SampleRate / 1000 * ch;
-        long to = (long)(TrimEndMs ?? _durationMs) * _sound.Format.SampleRate / 1000 * ch;
-        to = Math.Min(to, _sound.Samples.LongLength);
-        float peak = 0;
-        for (long i = from; i < to; i++) peak = Math.Max(peak, Math.Abs(_sound.Samples[i]));
-        if (peak > 0.0001f) _volume.Value = Math.Min(_volume.Maximum, 0.98 / peak);
+        if (Measured == null) MeasureNow();
+        var m = Measured!.Value;
+        if (m.IsSilent) return;
+        var g = Loudness.GainFor(m, _targetLufs, MaxVolume, out _);
+        _volume.Value = Math.Clamp(g, _volume.Minimum, _volume.Maximum);
     }
 
     private static float[] ComputePeaks(CachedSound sound, int columns)

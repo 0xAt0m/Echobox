@@ -18,7 +18,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Réduction de bruit : rnnoise.dll compilée depuis native/rnnoise (MinGW, sans dépendance hors Windows).
+  rnnoise:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler rnnoise.dll
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-mingw-w64-x86-64
+          sh native/build-rnnoise.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rnnoise
+          path: native/bin/rnnoise.dll
+
   release:
+    needs: rnnoise
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,10 +68,17 @@ jobs:
             -p:PublishSingleFile=true -p:Version=${{ steps.version.outputs.version }} -o publish
           Remove-Item publish\*.pdb -ErrorAction SilentlyContinue
 
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.exists == 'false'
+        with:
+          name: rnnoise
+          path: publish
+
       - name: Empaqueter
         if: steps.version.outputs.exists == 'false'
         shell: pwsh
         run: |
+          if (-not (Test-Path publish\rnnoise.dll)) { throw 'rnnoise.dll absente du paquet' }
           Compress-Archive -Path publish\* -DestinationPath Echobox-win-x64.zip
           $hash = (Get-FileHash Echobox-win-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Echobox-win-x64.zip" | Out-File -Encoding ascii -NoNewline Echobox-win-x64.zip.sha256

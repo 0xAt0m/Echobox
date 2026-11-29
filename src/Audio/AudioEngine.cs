@@ -13,9 +13,9 @@ public sealed record DeviceInfo(string? Id, string Name)
 /// Deux chemins audio indépendants :
 ///
 ///   Chemin « micro virtuel » (ce que Discord entend) :
-///     vrai micro (WASAPI capture) ─┐
-///                                  ├─► mélangeur ─► sortie « CABLE Input » (VB-Cable)
-///     sons d'Echobox ───────┘
+///     vrai micro ─► passe-haut ─► réduction de bruit ─► porte ─┐
+///                                                              ├─► mélangeur ─► limiteur ─► « CABLE Input »
+///     sons d'Echobox ─► (baissés quand tu parles) ─────────────┘
 ///
 ///   Chemin « retour casque » (ce que tu entends) :
 ///     sons d'Echobox ─► mélangeur ─► ton casque
@@ -39,6 +39,8 @@ public sealed class AudioEngine : IDisposable
     private VolumeSampleProvider? _micVolume;
     private VolumeSampleProvider? _soundsMicVolume;
     private VolumeSampleProvider? _monitorVolume;
+    private VoiceProcessor? _voice;
+    private LimiterSampleProvider? _limiter;
     private int _virtualRate;
     private int _monitorRate;
 
@@ -46,6 +48,18 @@ public sealed class AudioEngine : IDisposable
     private readonly Dictionary<string, List<CachedSoundSampleProvider>> _playing = new();
 
     public List<string> Warnings { get; } = new();
+
+    /// <summary>Traitement de la voix et du mélange (réduction de bruit, porte, atténuation, limiteur), réglable en direct.</summary>
+    public MixSettings Settings { get; } = new();
+
+    /// <summary>La réduction de bruit RNNoise est disponible (rnnoise.dll présente).</summary>
+    public static bool NoiseSuppressionAvailable => RNNoise.Available;
+
+    /// <summary>Vrai pendant que tu parles (sert à baisser les sons, affiché dans l'interface).</summary>
+    public bool Speaking => _voice?.Speaking == true;
+
+    /// <summary>Atténuation actuelle du limiteur en dB (0 = n'agit pas).</summary>
+    public float LimiterReductionDb => _limiter?.GainReductionDb ?? 0;
 
     /// <summary>Copie « sons seuls » pour Clipo (facultatif, vit plus longtemps que le moteur).</summary>
     public ClipoStream? Clipo { get; set; }
@@ -124,14 +138,21 @@ public sealed class AudioEngine : IDisposable
                 var master = new MixingSampleProvider(fmt) { ReadFully = true };
                 // Relais Clipo : les sons tels que Discord les reçoit, AVANT l'ajout de la voix.
                 // Les aperçus (monitorOnly) ne passent pas par ici, donc pas dans la piste Clipo.
-                master.AddMixerInput(Clipo != null ? new ClipoTapSampleProvider(_soundsMicVolume, Clipo) : _soundsMicVolume);
+                // Les sons sont ensuite baissés pendant que tu parles (si l'option est active) ; Clipo les reçoit sans.
+                ISampleProvider sounds = Clipo != null ? new ClipoTapSampleProvider(_soundsMicVolume, Clipo) : _soundsMicVolume;
+                master.AddMixerInput(new DuckingSampleProvider(sounds, Settings, () => _voice?.Speaking == true));
 
                 if (inputId != null)
                 {
                     try
                     {
                         var mic = StartCapture(en.GetDevice(inputId));
-                        _micVolume = new VolumeSampleProvider(FormatAdapters.ToStereo(mic, _virtualRate)) { Volume = micVolume };
+                        // Voix : mono 48 kHz → passe-haut, réduction de bruit, porte → format du câble.
+                        ISampleProvider mono = new ToMonoSampleProvider(mic);
+                        if (mono.WaveFormat.SampleRate != RNNoise.SampleRate)
+                            mono = new WdlResamplingSampleProvider(mono, RNNoise.SampleRate);
+                        _voice = new VoiceProcessor(mono, Settings);
+                        _micVolume = new VolumeSampleProvider(FormatAdapters.ToStereo(_voice, _virtualRate)) { Volume = micVolume };
                         master.AddMixerInput(Meter(_micVolume, v => _micPeak = v));
                     }
                     catch (Exception ex)
@@ -140,7 +161,8 @@ public sealed class AudioEngine : IDisposable
                     }
                 }
 
-                _virtualOut = OpenOutput(dev, Meter(master, v => _outPeak = v));
+                _limiter = new LimiterSampleProvider(master, Settings);
+                _virtualOut = OpenOutput(dev, Meter(_limiter, v => _outPeak = v));
                 Clipo?.SetFormat(_virtualRate, 2);
                 var vo = _virtualOut;
                 vo.PlaybackStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(vo, _virtualOut)) _faulted = true; };
@@ -275,6 +297,9 @@ public sealed class AudioEngine : IDisposable
         _virtualOut?.Stop();
         _virtualOut?.Dispose();
         _virtualOut = null;
+        _voice?.Dispose();
+        _voice = null;
+        _limiter = null;
         _soundsToMic = null;
         _soundsMicVolume = null;
         _micVolume = null;
