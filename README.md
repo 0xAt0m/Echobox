@@ -1,4 +1,4 @@
-# Echobox (v0.7)
+# Echobox (v0.7.1)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -22,7 +22,7 @@ L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Ca
 | **NAudio 2.2.1** (WASAPI) | Bibliothèque audio .NET de référence : capture micro, sortie vers *deux* périphériques différents en même temps, mélange en temps réel, MP3/WAV/M4A/FLAC. |
 | **VB-Cable** (gratuit) | Écrire un vrai pilote de micro virtuel demande un pilote noyau signé. VB-Cable fait exactement ça et est standard chez les streamers. |
 | **RNNoise** (Xiph, BSD) | Réduction de bruit par réseau de neurones, très légère (10 ms de latence). Appliquée à la voix seule, avant le mélange : les sons ne sont jamais filtrés, contrairement à la suppression de bruit de Discord. Sources dans `native/rnnoise`, compilées en `rnnoise.dll` par la release. |
-| **RegisterHotKey** (Win32) | Raccourcis qui marchent même quand l'appli est réduite ou qu'un jeu est au premier plan. |
+| **Hook clavier bas niveau** (Win32 `WH_KEYBOARD_LL`) | Raccourcis qui marchent même quand l'appli est réduite ou qu'un jeu est au premier plan, et qui distinguent AltGr de Ctrl+Alt. |
 
 ## Installation
 
@@ -70,7 +70,7 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 - **Recherche** : champ « Rechercher un son » en haut de la page Sons. Le son en cours de lecture est entouré et marqué d'une icône.
 - **Volumes** : « Ma voix », « Sons → Discord », « Sons → casque », réglables en direct (jusqu'à 200 %).
 
-Conseil raccourcis : préfère Ctrl+Alt+chiffre, les touches du pavé numérique ou F13–F24 (via un clavier ou une souris programmable). Une combinaison déjà prise par une autre appli s'affiche en rouge. Un raccourci est « consommé » par Echobox : il n'arrive plus à l'appli au premier plan.
+Conseil raccourcis : préfère Ctrl+Alt+chiffre, les touches du pavé numérique ou F13–F24 (via un clavier ou une souris programmable). Une combinaison déjà prise par une autre appli s'affiche en rouge. Un raccourci est « consommé » par Echobox : il n'arrive plus à l'appli au premier plan. **AltGr ne déclenche jamais de raccourci** (depuis la v0.7.1) : AltGr+3 écrit toujours « # », même si Ctrl+Alt+3 est attribué à un son. Pour déclencher Ctrl+Alt+3, utilise Ctrl et la touche Alt de gauche.
 
 ## Mises à jour automatiques
 
@@ -122,6 +122,8 @@ Puis ferme les applis audio qui pourraient l'utiliser et relance Echobox. Echobo
 
 **Il y a un souffle ou un bruit blanc sur mon micro.** Active « Réduction de bruit de ma voix ». S'il reste un bruit quand tu te tais, active aussi « Couper mon micro quand je ne parle pas » et monte le seuil jusqu'à ce que la barre « Mon vrai micro » retombe à zéro quand tu ne parles pas.
 
+**Un raccourci Ctrl+Alt se déclenche quand je tape #, @ ou € avec AltGr.** Windows envoie AltGr comme « Ctrl gauche + Alt droit » : avant la v0.7.1, AltGr+3 lançait donc le son de Ctrl+Alt+3 et le « # » ne s'écrivait pas. Corrigé en v0.7.1 : Echobox repère AltGr et laisse passer le caractère.
+
 **Des sons normalisés n'ont pas le même volume.** Avant la v0.7, « Normaliser » se fiait au pic du son. Clique sur « Normaliser tous les sons » (Paramètres → Volume des sons) : ils seront réglés sur leur volume perçu.
 
 ## Hypothèses de ce prototype (à valider)
@@ -156,7 +158,7 @@ src/
   Audio/DeviceWatcher.cs détection des périphériques branchés / débranchés
   Updater.cs             mise à jour automatique depuis les releases GitHub
   Audio/ClipoStream.cs   tube nommé pour Clipo (protocole v1) et relais « sons seuls »
-  HotkeyManager.cs       raccourcis globaux (RegisterHotKey)
+  HotkeyManager.cs       raccourcis globaux (hook clavier bas niveau, AltGr ignorée)
   LegacyCleanup.cs       désinstallation des versions antérieures
   Models.cs              configuration (%APPDATA%\Echobox\config.json)
   Audio/AudioEngine.cs   capture micro, mélange, deux sorties
