@@ -15,7 +15,7 @@ public sealed class HotkeyCaptureWindow : Window
     public HotkeyCaptureWindow(string soundName)
     {
         Title = "Raccourci clavier";
-        Width = 420; Height = 200;
+        Width = 420; Height = 220;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Icon = AppIcon.Image;
@@ -53,7 +53,19 @@ public sealed class HotkeyCaptureWindow : Window
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or
             Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
         {
+            _preview.FontSize = 22;
             _preview.Text = new HotkeyDef { Modifiers = mods, Key = Key.None }.ToString().Replace("None", "…");
+            return;
+        }
+
+        // AltGr = Ctrl gauche + Alt droit pour Windows : c'est la touche des caractères (#, @, €…),
+        // les raccourcis l'ignorent. On demande la vraie touche Alt (à gauche).
+        if (Keyboard.IsKeyDown(Key.RightAlt) && !Keyboard.IsKeyDown(Key.LeftAlt) && !Keyboard.IsKeyDown(Key.RightCtrl)
+            && mods.HasFlag(ModifierKeys.Control))
+        {
+            _preview.Text = "AltGr sert à écrire des caractères : utilise Ctrl + la touche Alt de gauche.";
+            _preview.FontSize = 14;
+            _preview.TextWrapping = TextWrapping.Wrap;
             return;
         }
 
