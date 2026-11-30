@@ -17,6 +17,7 @@ public partial class App : Application
         // Une seule instance d'Echobox à la fois. Relancer l'appli (raccourci du Bureau…) ré-affiche
         // simplement la fenêtre de celle qui tourne déjà dans la zone de notification.
         var justUpdated = e.Args.Contains(Updater.UpdatedArg);
+        var relocated = e.Args.Contains(Updater.RelocatedArg);
         // Arrête l'ancienne « Soundboard » et les copies plus anciennes d'Echobox encore lancées :
         // elles garderaient les raccourcis clavier, le micro virtuel et le tube Clipo.
         LegacyCleanup.StopOldInstances();
@@ -24,7 +25,7 @@ public partial class App : Application
         try
         {
             // Après une mise à jour, l'ancienne version met une ou deux secondes à se fermer : on l'attend.
-            _ownsMutex = _singleInstance.WaitOne(justUpdated ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
+            _ownsMutex = _singleInstance.WaitOne(justUpdated || relocated ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
         }
         catch (AbandonedMutexException) { _ownsMutex = true; }
         if (!_ownsMutex)
@@ -33,7 +34,16 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        if (justUpdated) Updater.CleanupOldFiles();
+        // Lancée depuis l'intérieur du zip (dossier temporaire) : on s'installe dans le dossier
+        // standard et on se relance de là, sinon les mises à jour échouent et Windows peut
+        // effacer l'appli en vidant ses fichiers temporaires.
+        if (!relocated && Updater.IsRunningFromTemp() &&
+            Updater.RelocateToInstallDir(startHidden: e.Args.Contains(AutoStart.MinimizedArg)))
+        {
+            Shutdown();
+            return;
+        }
+        if (justUpdated || relocated) Updater.CleanupOldFiles();
         // Désinstalle l'ancienne version (dossier, raccourcis) sans toucher aux données.
         _ = Task.Run(LegacyCleanup.RemoveOldInstallAndFixShortcuts);
 

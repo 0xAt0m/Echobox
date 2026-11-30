@@ -1,4 +1,4 @@
-# Echobox (v0.7.1)
+# Echobox (v0.7.2)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -121,6 +121,8 @@ Puis ferme les applis audio qui pourraient l'utiliser et relance Echobox. Echobo
 **Ma voix disparaît pendant qu'un son joue, ou certains sons sont coupés.** C'est la suppression de bruit de Discord (Krisp) : elle prend les sons pour du bruit. Désactive-la dans Discord, ainsi que l'annulation de l'écho et le contrôle automatique du gain, et laisse Echobox nettoyer ta voix (Paramètres → Voix et mixage → Réduction de bruit). Pour qu'on t'entende mieux par-dessus un son, active « Baisser les sons quand je parle ».
 
 **Il y a un souffle ou un bruit blanc sur mon micro.** Active « Réduction de bruit de ma voix ». S'il reste un bruit quand tu te tais, active aussi « Couper mon micro quand je ne parle pas » et monte le seuil jusqu'à ce que la barre « Mon vrai micro » retombe à zéro quand tu ne parles pas.
+
+**« La mise à jour a échoué : Access to the path '…\AppData\Local\Temp\…\Echobox.exe.old' is denied ».** Echobox a été lancée en double-cliquant sur `Echobox.exe` *à l'intérieur* du zip, sans l'extraire : Windows la fait alors tourner depuis un dossier temporaire où la mise à jour ne peut pas écrire (et qu'il peut vider). Correction : clic droit sur le zip → « Extraire tout… » vers `%LOCALAPPDATA%\Programs\Echobox`, quitte Echobox (zone de notification → Quitter) et lance `Echobox.exe` depuis ce dossier ; le raccourci du menu Démarrer et le démarrage automatique sont repointés tout seuls. Depuis la v0.7.2, Echobox lancée depuis le zip s'installe d'elle-même dans ce dossier et s'y relance, et une mise à jour depuis le zip s'installe aussi là.
 
 **Un raccourci Ctrl+Alt se déclenche quand je tape #, @ ou € avec AltGr.** Windows envoie AltGr comme « Ctrl gauche + Alt droit » : avant la v0.7.1, AltGr+3 lançait donc le son de Ctrl+Alt+3 et le « # » ne s'écrivait pas. Corrigé en v0.7.1 : Echobox repère AltGr et laisse passer le caractère.
 
