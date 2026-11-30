@@ -9,6 +9,7 @@ namespace Echobox.Audio;
 public sealed class MixSettings
 {
     private volatile bool _noiseSuppression = true;
+    private volatile int _noiseReductionLevel = (int)NoiseReductionLevel.Normal;
     private volatile bool _noiseGate;
     private volatile float _gateThresholdDb = -50;
     private volatile bool _ducking;
@@ -17,6 +18,12 @@ public sealed class MixSettings
 
     /// <summary>Réduction de bruit de la voix (RNNoise).</summary>
     public bool NoiseSuppression { get => _noiseSuppression; set => _noiseSuppression = value; }
+    /// <summary>Intensité de la réduction de bruit (voix seulement).</summary>
+    public NoiseReductionLevel NoiseReductionLevel
+    {
+        get => (NoiseReductionLevel)_noiseReductionLevel;
+        set => _noiseReductionLevel = (int)value;
+    }
     /// <summary>Coupe le micro sous un seuil (quand tu ne parles pas).</summary>
     public bool NoiseGate { get => _noiseGate; set => _noiseGate = value; }
     public float GateThresholdDb { get => _gateThresholdDb; set => _gateThresholdDb = value; }
@@ -25,6 +32,17 @@ public sealed class MixSettings
     public float DuckingDb { get => _duckingDb; set => _duckingDb = value; }
     /// <summary>Limiteur sur le micro virtuel : rien ne dépasse −1 dBFS.</summary>
     public bool Limiter { get => _limiter; set => _limiter = value; }
+}
+
+/// <summary>Intensité de la réduction de bruit de la voix.</summary>
+public enum NoiseReductionLevel
+{
+    /// <summary>RNNoise seul (comportement des versions 0.7.x).</summary>
+    Light = 0,
+    /// <summary>RNNoise + atténuation de 30 dB entre les phrases : plus de souffle quand tu te tais.</summary>
+    Normal = 1,
+    /// <summary>Deux passes de RNNoise + silence complet entre les phrases.</summary>
+    Strong = 2,
 }
 
 /// <summary>Accès à RNNoise (rnnoise.dll, compilée avec l'appli). Absente : la réduction de bruit est désactivée.</summary>
@@ -90,22 +108,45 @@ public sealed class ToMonoSampleProvider : ISampleProvider
 
 /// <summary>
 /// Chaîne de traitement de la voix, en mono 48 kHz, avant le mélange avec les sons :
-/// passe-haut 80 Hz (souffle, ronflements) → réduction de bruit RNNoise → porte de bruit.
-/// Ajoute 10 ms de latence (une trame RNNoise), même quand la réduction est désactivée,
-/// pour que l'activer ou la couper ne crée pas de saut.
+/// passe-haut 80 Hz (souffle, ronflements) → réduction de bruit RNNoise (une ou deux passes)
+/// → expandeur guidé par la détection de parole → porte de bruit facultative.
+///
+/// Les sons d'Echobox ne passent JAMAIS ici : ils sont ajoutés après, dans le mélangeur
+/// (voir AudioEngine.Start). Un son faible n'est donc jamais coupé ni atténué par ce traitement.
+///
+/// RNNoise laisse un léger souffle résiduel quand tu te tais ; c'est ce « bruit blanc » qu'on
+/// entendait dans les clips. L'expandeur l'abaisse (ou le coupe) entre les phrases, en se fiant
+/// à la probabilité de parole calculée par RNNoise plutôt qu'à un seuil de niveau : une voix douce
+/// passe, un souffle fort ne passe pas.
+///
+/// Latence : 30 ms avec la réduction (trame d'entrée + RNNoise + 2e passe ou son équivalent),
+/// identique pour les trois intensités pour que changer de réglage ne crée pas de saut ; 10 ms sans.
 /// </summary>
 public sealed class VoiceProcessor : ISampleProvider, IDisposable
 {
+    private const int Rate = RNNoise.SampleRate;
+    private const int N = RNNoise.FrameSize;
+
     private readonly ISampleProvider _source;
     private readonly MixSettings _settings;
-    private readonly Biquad _highPass = Biquad.HighPass(RNNoise.SampleRate, 80, 0.707);
-    private readonly float[] _in = new float[RNNoise.FrameSize];
-    private readonly float[] _out = new float[RNNoise.FrameSize];
+    private readonly Biquad _highPass = Biquad.HighPass(Rate, 80, 0.707);
+    private readonly float[] _in = new float[N];
+    private readonly float[] _mid = new float[N];   // sortie de la 1re passe
+    private readonly float[] _out = new float[N];
+    private readonly float[] _delay = new float[N]; // retard équivalent à la 2e passe, quand elle n'est pas utilisée
     private int _pos;
-    private IntPtr _state;
+    private IntPtr _state, _state2;
     private readonly object _stateLock = new();
 
-    // Porte de bruit
+    // Expandeur guidé par la parole (après RNNoise)
+    private int _voiceHoldLeft;  // échantillons pendant lesquels on considère que tu parles encore
+    private float _expGain = 1;  // gain appliqué (lissé)
+    private readonly float _expAttack, _expRelease;
+    private readonly int _voiceHoldSamples;
+    private const float VoiceOpenProbability = 0.5f;
+    private static readonly float LoudOpen = (float)LoudnessInfo.FromDb(-30); // un cri ou un rire passe toujours
+
+    // Porte de bruit (seuil de niveau, facultative)
     private float _env;          // enveloppe du niveau (linéaire)
     private float _gateGain = 1; // gain appliqué (lissé)
     private int _holdLeft;       // échantillons avant fermeture
@@ -119,18 +160,25 @@ public sealed class VoiceProcessor : ISampleProvider, IDisposable
 
     public VoiceProcessor(ISampleProvider monoSource48k, MixSettings settings)
     {
-        if (monoSource48k.WaveFormat.Channels != 1 || monoSource48k.WaveFormat.SampleRate != RNNoise.SampleRate)
+        if (monoSource48k.WaveFormat.Channels != 1 || monoSource48k.WaveFormat.SampleRate != Rate)
             throw new ArgumentException("La voix doit arriver en mono 48 kHz.", nameof(monoSource48k));
         _source = monoSource48k;
         _settings = settings;
         WaveFormat = monoSource48k.WaveFormat;
-        if (RNNoise.Available) _state = RNNoise.rnnoise_create(IntPtr.Zero);
+        if (RNNoise.Available)
+        {
+            _state = RNNoise.rnnoise_create(IntPtr.Zero);
+            _state2 = RNNoise.rnnoise_create(IntPtr.Zero);
+        }
 
-        float Coef(double ms) => (float)Math.Exp(-1.0 / (RNNoise.SampleRate * ms / 1000));
+        float Coef(double ms) => (float)Math.Exp(-1.0 / (Rate * ms / 1000));
         _envRelease = Coef(60);
         _gateAttack = Coef(2);
         _gateRelease = Coef(80);
-        _holdSamples = RNNoise.SampleRate * 250 / 1000;
+        _holdSamples = Rate * 250 / 1000;
+        _expAttack = Coef(3);
+        _expRelease = Coef(150);
+        _voiceHoldSamples = Rate * 300 / 1000;
     }
 
     public WaveFormat WaveFormat { get; }
@@ -144,10 +192,22 @@ public sealed class VoiceProcessor : ISampleProvider, IDisposable
     /// <summary>Probabilité de parole donnée par RNNoise (0..1), pour l'affichage.</summary>
     public float VoiceProbability => _vad;
 
+    /// <summary>Atténuation de l'expandeur entre les phrases (0 = laisse passer), en dB.</summary>
+    private static float ExpanderDepthDb(NoiseReductionLevel level) => level switch
+    {
+        NoiseReductionLevel.Normal => -30f,
+        NoiseReductionLevel.Strong => -80f, // silence complet
+        _ => 0f
+    };
+
     public int Read(float[] buffer, int offset, int count)
     {
         int n = _source.Read(buffer, offset, count);
         bool denoise = DenoiseActive;
+        var level = _settings.NoiseReductionLevel;
+        bool twoPasses = denoise && level == NoiseReductionLevel.Strong;
+        float depth = denoise ? (float)LoudnessInfo.FromDb(ExpanderDepthDb(level)) : 1f;
+        bool expand = depth < 1f;
         bool gate = _settings.NoiseGate;
         float threshold = (float)LoudnessInfo.FromDb(_settings.GateThresholdDb);
         float closeThreshold = threshold * 0.5f; // hystérésis de 6 dB
@@ -159,28 +219,10 @@ public sealed class VoiceProcessor : ISampleProvider, IDisposable
             // Trame RNNoise : on sort l'échantillon de la trame précédente à la même position.
             _in[_pos] = x;
             var y = _out[_pos];
-            if (++_pos == RNNoise.FrameSize)
+            if (++_pos == N)
             {
                 _pos = 0;
-                if (denoise)
-                {
-                    // RNNoise travaille sur l'échelle d'un entier 16 bits.
-                    for (int k = 0; k < _in.Length; k++) _in[k] *= 32768f;
-                    float p;
-                    lock (_stateLock)
-                    {
-                        // Tableaux de float : épinglés par le marshaling, sans copie.
-                        p = _state != IntPtr.Zero ? RNNoise.rnnoise_process_frame(_state, _out, _in) : 0;
-                    }
-                    for (int k = 0; k < _out.Length; k++) _out[k] *= 1f / 32768f;
-                    _vad = p;
-                    if (p > 0.6f) _speechHoldLeft = RNNoise.SampleRate * 300 / 1000;
-                }
-                else
-                {
-                    Array.Copy(_in, _out, _in.Length);
-                    _vad = 0;
-                }
+                ProcessFrame(denoise, twoPasses);
             }
 
             // Enveloppe de niveau (montée instantanée, descente en 60 ms).
@@ -188,8 +230,19 @@ public sealed class VoiceProcessor : ISampleProvider, IDisposable
             _env = a > _env ? a : a + (_env - a) * _envRelease;
 
             if (!denoise && _env > 0.0056f) // ≈ −45 dBFS sans RNNoise : on se fie au niveau
-                _speechHoldLeft = RNNoise.SampleRate * 300 / 1000;
+                _speechHoldLeft = _voiceHoldSamples;
             if (_speechHoldLeft > 0) _speechHoldLeft--;
+
+            // Expandeur : plein gain pendant la parole (et 300 ms après), atténué sinon.
+            if (expand)
+            {
+                float target = _voiceHoldLeft > 0 || _env > LoudOpen ? 1f : depth;
+                var c = target > _expGain ? _expAttack : _expRelease;
+                _expGain = target + (_expGain - target) * c;
+                y *= _expGain;
+            }
+            else _expGain = 1;
+            if (_voiceHoldLeft > 0) _voiceHoldLeft--;
 
             if (gate)
             {
@@ -208,12 +261,50 @@ public sealed class VoiceProcessor : ISampleProvider, IDisposable
         return n;
     }
 
+    /// <summary>Traite la trame pleine de _in et range le résultat dans _out (sorti pendant la trame suivante).</summary>
+    private void ProcessFrame(bool denoise, bool twoPasses)
+    {
+        if (!denoise)
+        {
+            Array.Copy(_in, _out, N);
+            _vad = 0;
+            _voiceHoldLeft = 0;
+            return;
+        }
+
+        // RNNoise travaille sur l'échelle d'un entier 16 bits.
+        for (int k = 0; k < N; k++) _in[k] *= 32768f;
+        float p;
+        lock (_stateLock)
+        {
+            if (_state == IntPtr.Zero) { Array.Clear(_out); return; }
+            // Tableaux de float : épinglés par le marshaling, sans copie.
+            p = RNNoise.rnnoise_process_frame(_state, _mid, _in);
+            // La 2e passe tourne toujours, pour qu'elle soit « chaude » quand on passe en « Forte ».
+            RNNoise.rnnoise_process_frame(_state2, _out, _mid);
+        }
+        if (!twoPasses)
+        {
+            // Même latence qu'avec deux passes : changer d'intensité ne crée pas de saut.
+            Array.Copy(_delay, _out, N);
+        }
+        Array.Copy(_mid, _delay, N);
+        for (int k = 0; k < N; k++) _out[k] *= 1f / 32768f;
+
+        _vad = p;
+        if (p > 0.6f) _speechHoldLeft = _voiceHoldSamples;
+        // La probabilité porte sur la trame qu'on vient d'analyser, qui sortira dans 10 à 20 ms :
+        // l'expandeur s'ouvre donc un peu avant le début des mots, rien n'est mangé.
+        if (p >= VoiceOpenProbability) _voiceHoldLeft = _voiceHoldSamples + N;
+    }
+
     public void Dispose()
     {
         lock (_stateLock)
         {
             if (_state != IntPtr.Zero) RNNoise.rnnoise_destroy(_state);
-            _state = IntPtr.Zero;
+            if (_state2 != IntPtr.Zero) RNNoise.rnnoise_destroy(_state2);
+            _state = _state2 = IntPtr.Zero;
         }
     }
 }

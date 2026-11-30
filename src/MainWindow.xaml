@@ -365,9 +365,14 @@
                             <StackPanel>
                                 <TextBlock Text="Réduction de bruit de ma voix"/>
                                 <TextBlock x:Name="NoiseSuppressionCaption" Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                           Text="Supprime le souffle, le ventilateur et les bruits de fond de ton micro (RNNoise)."/>
+                                           Text="Supprime le souffle, le ventilateur et les bruits de fond de ton micro (RNNoise). Seule ta voix est traitée : les sons ne sont jamais coupés ni baissés."/>
                             </StackPanel>
                         </CheckBox>
+                        <DockPanel x:Name="NoiseLevelPanel" Margin="52,0,0,8">
+                            <TextBlock Text="Intensité" Width="130" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="NoiseLevelCombo" MaxWidth="320" HorizontalAlignment="Left"
+                                      SelectionChanged="NoiseLevel_Changed"/>
+                        </DockPanel>
                         <CheckBox x:Name="NoiseGateCheck" Style="{StaticResource ToggleSwitch}" Click="Mix_Changed">
                             <StackPanel>
                                 <TextBlock Text="Couper mon micro quand je ne parle pas"/>

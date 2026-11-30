@@ -548,6 +548,19 @@ public partial class MainWindow : Window
         DuckingCheck.IsChecked = _config.Ducking;
         DuckSlider.Value = _config.DuckingDb;
         LimiterCheck.IsChecked = _config.Limiter;
+        NoiseLevelCombo.Items.Clear();
+        foreach (var (level, label) in new[]
+        {
+            (NoiseReductionLevel.Light, "Légère · RNNoise seul"),
+            (NoiseReductionLevel.Normal, "Normale · souffle baissé entre les phrases (conseillé)"),
+            (NoiseReductionLevel.Strong, "Forte · double passe, silence entre les phrases"),
+        })
+        {
+            var item = new ComboBoxItem { Content = label, Tag = level };
+            NoiseLevelCombo.Items.Add(item);
+            if ((int)level == _config.NoiseReductionLevel) NoiseLevelCombo.SelectedItem = item;
+        }
+        if (NoiseLevelCombo.SelectedItem == null) NoiseLevelCombo.SelectedIndex = (int)NoiseReductionLevel.Normal;
         if (!AudioEngine.NoiseSuppressionAvailable)
         {
             NoiseSuppressionCheck.IsEnabled = false;
@@ -577,6 +590,9 @@ public partial class MainWindow : Window
     {
         var m = _engine.Settings;
         m.NoiseSuppression = _config.NoiseSuppression;
+        m.NoiseReductionLevel = Enum.IsDefined(typeof(NoiseReductionLevel), _config.NoiseReductionLevel)
+            ? (NoiseReductionLevel)_config.NoiseReductionLevel
+            : NoiseReductionLevel.Normal;
         m.NoiseGate = _config.NoiseGate;
         m.GateThresholdDb = _config.NoiseGateThresholdDb;
         m.Ducking = _config.Ducking;
@@ -585,6 +601,9 @@ public partial class MainWindow : Window
         GateLabel.Text = $"Seuil : {_config.NoiseGateThresholdDb:0} dB";
         DuckLabel.Text = $"Baisse : {_config.DuckingDb:0} dB";
         GatePanel.IsEnabled = _config.NoiseGate;
+        bool denoiseOn = _config.NoiseSuppression && AudioEngine.NoiseSuppressionAvailable;
+        NoiseLevelPanel.IsEnabled = denoiseOn;
+        NoiseLevelPanel.Opacity = denoiseOn ? 1 : 0.45;
         DuckPanel.IsEnabled = _config.Ducking;
         GatePanel.Opacity = _config.NoiseGate ? 1 : 0.45;
         DuckPanel.Opacity = _config.Ducking ? 1 : 0.45;
@@ -597,6 +616,14 @@ public partial class MainWindow : Window
         _config.NoiseGate = NoiseGateCheck.IsChecked == true;
         _config.Ducking = DuckingCheck.IsChecked == true;
         _config.Limiter = LimiterCheck.IsChecked == true;
+        ApplyMixSettings();
+        ConfigStore.Save(_config);
+    }
+
+    private void NoiseLevel_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || NoiseLevelCombo.SelectedItem is not ComboBoxItem { Tag: NoiseReductionLevel level }) return;
+        _config.NoiseReductionLevel = (int)level;
         ApplyMixSettings();
         ConfigStore.Save(_config);
     }
