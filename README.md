@@ -26,7 +26,16 @@ L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Ca
 
 ## Installation
 
-Télécharge `Echobox-win-x64.zip` depuis la dernière [release](../../releases/latest), décompresse-le dans un dossier, puis double-clic sur **`install.bat`**. Il fait tout :
+**Le plus simple** : télécharge **`Echobox-Setup.exe`** depuis la dernière [release](../../releases/latest) et lance-le (v0.9). L'installeur, sans droits administrateur pour Echobox elle-même :
+
+- installe Echobox dans `%LOCALAPPDATA%\Programs\Echobox` (menu Démarrer, raccourci Bureau en option) et la ferme d'abord si elle tourne ;
+- installe le **runtime .NET 8 Desktop** et **VB-Cable** s'ils manquent (Windows demande l'autorisation administrateur pour chacun, et l'accord pour le pilote VB-Audio) ;
+- si VB-Cable vient d'être installé, propose sur la dernière page de **redémarrer maintenant ou plus tard** ;
+- se désinstalle depuis Paramètres Windows → Applications (tes sons et réglages sont gardés).
+
+La mise à jour automatique continue de fonctionner (elle utilise le zip de la release).
+
+**Sans installeur** : télécharge `Echobox-win-x64.zip`, décompresse-le dans un dossier, puis double-clic sur **`install.bat`**. Il fait tout :
 
 1. installe le **runtime .NET 8 Desktop** s'il manque : installeur officiel de Microsoft lancé en administrateur (réponds Oui à la demande de Windows), sinon, si tu refuses, dans ton profil utilisateur. Le script vérifie ensuite que .NET 8 fonctionne vraiment ;
 2. installe **VB-Cable** s'il manque (téléchargé depuis vb-audio.com), même si .NET a échoué. Windows demande deux confirmations : l'autorisation administrateur, puis l'installation du pilote audio VB-Audio ;
@@ -193,6 +202,7 @@ src/
   Audio/Loudness.cs      volume perçu (LUFS, BS.1770) et pic, filtres biquad
   Audio/VoiceProcessing.cs réduction de bruit (RNNoise + expandeur), porte, baisse des sons, limiteur
 install.bat              installation (.NET 8, VB-Cable, Echobox), dans le dépôt et dans le zip de release
+installer/Echobox.iss    installeur Echobox-Setup.exe (Inno Setup), construit par le workflow de release
 install-dotnet.ps1       détection, installation et vérification de .NET 8 (appelé par install.bat)
 install-vbcable.ps1      détection et installation de VB-Cable (appelé par install.bat)
 native/

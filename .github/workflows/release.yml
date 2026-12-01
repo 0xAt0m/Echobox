@@ -85,6 +85,21 @@ jobs:
           $hash = (Get-FileHash Echobox-win-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Echobox-win-x64.zip" | Out-File -Encoding ascii -NoNewline Echobox-win-x64.zip.sha256
 
+      # Installeur Windows (Echobox-Setup.exe) : installe Echobox, .NET 8 Desktop et VB-Cable.
+      # Le zip reste publié : la mise à jour automatique l'utilise.
+      - name: Construire l'installeur
+        if: steps.version.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installation d''Inno Setup impossible' }
+          }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DSourceDir=$PWD\publish" "/DOutputDir=$PWD" installer\Echobox.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC a echoue (code $LASTEXITCODE)" }
+          if (-not (Test-Path Echobox-Setup.exe)) { throw 'Echobox-Setup.exe absent' }
+
       - name: Publier la release
         if: steps.version.outputs.exists == 'false'
         shell: pwsh
@@ -92,5 +107,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = 'v${{ steps.version.outputs.version }}'
-          gh release create $tag Echobox-win-x64.zip Echobox-win-x64.zip.sha256 `
+          gh release create $tag Echobox-Setup.exe Echobox-win-x64.zip Echobox-win-x64.zip.sha256 `
             --target '${{ github.sha }}' --title "Echobox $tag" --generate-notes
