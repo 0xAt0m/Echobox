@@ -124,9 +124,9 @@ public static class ConfigStore
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Echobox");
     public static string SoundsDir => Path.Combine(DataDir, "sounds");
     public static string IconsDir => Path.Combine(DataDir, "icons");
-    private static string ConfigPath => Path.Combine(DataDir, "config.json");
+    internal static string ConfigPath => Path.Combine(DataDir, "config.json");
 
-    private static readonly JsonSerializerOptions Options = new()
+    internal static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
@@ -187,8 +187,12 @@ public static class ConfigStore
         return new AppConfig();
     }
 
+    /// <summary>Vrai après un import : l'instance en cours redémarre et ne doit plus rien écrire.</summary>
+    public static volatile bool Frozen;
+
     public static void Save(AppConfig config)
     {
+        if (Frozen) return;
         Directory.CreateDirectory(DataDir);
         var tmp = ConfigPath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(config, Options));

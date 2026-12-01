@@ -26,9 +26,15 @@ L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Ca
 
 ## Installation
 
-1. **Installer VB-Cable** : <https://vb-audio.com/Cable/> → télécharger, extraire, lancer `VBCABLE_Setup_x64.exe` **en administrateur**, puis redémarrer le PC.
-2. **Installer le SDK .NET 8** : <https://dotnet.microsoft.com/download/dotnet/8.0> (« SDK x64 » pour Windows).
-3. **Installer** : soit télécharger `Echobox-win-x64.zip` depuis la dernière [release](../../releases/latest), le décompresser dans `%LOCALAPPDATA%\Programs\Echobox` et lancer `Echobox.exe` (nécessite le [runtime .NET 8 Desktop](https://dotnet.microsoft.com/download/dotnet/8.0)) ; soit, depuis le code source, double-clic sur `install.bat`, qui compile, ferme Echobox si elle tourne (et l'ancienne Soundboard), supprime l'ancienne installation, installe dans `%LOCALAPPDATA%\Programs\Echobox` et crée les raccourcis « Echobox » sur le Bureau et dans le menu Démarrer.
+Télécharge `Echobox-win-x64.zip` depuis la dernière [release](../../releases/latest), décompresse-le dans un dossier, puis double-clic sur **`install.bat`**. Il fait tout :
+
+1. installe le **runtime .NET 8 Desktop** s'il manque (avec `winget`, sinon le script officiel de Microsoft dans ton profil) ;
+2. ferme Echobox si elle tourne (et l'ancienne Soundboard), installe dans `%LOCALAPPDATA%\Programs\Echobox` et crée les raccourcis « Echobox » sur le Bureau et dans le menu Démarrer ;
+3. installe **VB-Cable** s'il manque (téléchargé depuis vb-audio.com). Windows demande deux confirmations : l'autorisation administrateur, puis l'installation du pilote audio VB-Audio. **Redémarre le PC** ensuite, puis vérifie dans Paramètres Windows → Son que la sortie est ton casque et l'entrée ton vrai micro (l'installation de VB-Cable met parfois « CABLE Input » par défaut).
+
+Depuis le code source, le même `install.bat` (à la racine du dépôt) installe le **SDK .NET 8** s'il manque, compile, puis fait les mêmes étapes.
+
+Si une installation automatique échoue, le script donne le lien pour la faire à la main : [VB-Cable](https://vb-audio.com/Cable/) (extraire, lancer `VBCABLE_Setup_x64.exe` en administrateur, redémarrer) et [.NET 8](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 **Démarrage automatique** : Echobox se lance avec Windows, réduite dans la zone de notification (icône près de l'horloge). Ta voix et les sons passent dans Discord sans ouvrir la fenêtre. Fermer la fenêtre la garde active ; pour quitter vraiment : clic droit sur l'icône → « Quitter ». Tout se règle dans **Paramètres → Démarrage et arrière-plan**.
 
@@ -55,6 +61,20 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 - *Sensibilité d'entrée* : en automatique, ou réglée assez bas pour que les sons passent même quand tu ne parles pas. Avec « Appuyer pour parler », les sons ne passent que touche enfoncée.
 
 **Dans Windows** : ne mets pas « CABLE Output » comme sortie par défaut et n'active pas « Écouter ce périphérique » dessus (sinon double son).
+
+## Changer de PC : exporter et importer (v0.8)
+
+**Réglages → Sauvegarde → Exporter…** crée un fichier `.zip` (par défaut `Echobox-sauvegarde-AAAA-MM-JJ.zip` dans Documents) qui contient :
+
+- tous tes sons, avec leurs icônes, raccourcis, volumes, rognages et mesures de volume perçu ;
+- tous tes réglages : volumes, voix et mixage (réduction de bruit, porte, baisse des sons, limiteur), cible de normalisation, apparence, démarrage, mises à jour, raccourci « Tout arrêter », et les noms de tes périphériques audio.
+
+Sur l'autre PC : installe Echobox, puis **Réglages → Sauvegarde → Importer…** et choisis le fichier. Tu peux prendre les sons, les réglages, ou les deux, et **ajouter** les sons à ceux déjà présents ou les **remplacer**.
+
+- Les identifiants Windows des périphériques changent d'un PC à l'autre : Echobox retrouve ton micro, ton casque et VB-Cable **par leur nom**. Ceux qui n'existent pas sur le nouveau PC gardent le choix actuel (à vérifier dans Réglages).
+- En mode « ajouter », un son déjà présent (importé deux fois) n'est pas dupliqué, et un raccourci déjà pris sur ce PC n'est pas repris (à redéfinir).
+- Avant chaque import, Echobox enregistre une copie de secours de tes sons et réglages actuels dans `%APPDATA%\Echobox\sauvegardes`. Pour revenir en arrière, importe cette copie en mode « remplacer ».
+- Echobox redémarre toute seule pour appliquer l'import.
 
 ## Utilisation
 
@@ -154,7 +174,8 @@ src/
   Echobox.csproj         projet .NET 8 WPF
   App.xaml(.cs)          couleurs et styles
   MainWindow.xaml(.cs)   interface, import, menus, raccourcis
-  Dialogs.cs             saisie de raccourci, renommage
+  Dialogs.cs             saisie de raccourci, renommage, choix de l'import
+  Backup.cs              export / import des sons et réglages (.zip)
   SoundEditWindow.cs     édition d'un son (volume, rognage, forme d'onde)
   ThemeManager.cs        thèmes, couleur d'accent, barre de titre Windows 11
   TrayIcon.cs            icône de la zone de notification
@@ -170,6 +191,8 @@ src/
   Audio/FormatAdapters.cs conversion mono/stéréo et fréquence
   Audio/Loudness.cs      volume perçu (LUFS, BS.1770) et pic, filtres biquad
   Audio/VoiceProcessing.cs réduction de bruit (RNNoise + expandeur), porte, baisse des sons, limiteur
+install.bat              installation (.NET 8, VB-Cable, Echobox), dans le dépôt et dans le zip de release
+install-vbcable.ps1      détection et installation de VB-Cable (appelé par install.bat)
 native/
   rnnoise/               sources RNNoise v0.1.1 (BSD, voir COPYING)
   build-rnnoise.sh       compile rnnoise.dll (MinGW) ; lancé par le workflow de release

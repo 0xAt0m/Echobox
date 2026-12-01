@@ -102,3 +102,100 @@ public sealed class TextPromptWindow : Window
         Loaded += (_, _) => { _box.Focus(); _box.SelectAll(); };
     }
 }
+
+/// <summary>Choix de ce qu'on reprend d'une sauvegarde (sons, réglages, ajout ou remplacement).</summary>
+public sealed class ImportBackupWindow : Window
+{
+    private readonly CheckBox _sounds;
+    private readonly RadioButton _add;
+    private readonly RadioButton _replace;
+    private readonly CheckBox _settings;
+    private readonly Button _ok;
+
+    public ImportOptions Options => new()
+    {
+        Sounds = _sounds.IsChecked == true,
+        ReplaceSounds = _replace.IsChecked == true,
+        Settings = _settings.IsChecked == true
+    };
+
+    public ImportBackupWindow(BackupManifest manifest, int currentSoundCount)
+    {
+        Title = "Importer une sauvegarde";
+        Width = 500; SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ResizeMode = ResizeMode.NoResize;
+        Icon = AppIcon.Image;
+        Background = (Brush)Application.Current.Resources["Bg"];
+        Foreground = (Brush)Application.Current.Resources["Fg"];
+        var muted = (Brush)Application.Current.Resources["Muted"];
+
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        var origin = manifest.CreatedAt == default ? "" : $" du {manifest.CreatedAt:dd/MM/yyyy à HH:mm}";
+        var version = manifest.AppVersion == null ? "" : $" (Echobox {manifest.AppVersion})";
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Sauvegarde{origin}{version} : {manifest.SoundCount} son(s).",
+            FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
+        });
+
+        _sounds = new CheckBox
+        {
+            Content = $"Sons ({manifest.SoundCount}) avec leurs icônes, raccourcis, volumes et rognages",
+            IsChecked = manifest.SoundCount > 0, IsEnabled = manifest.SoundCount > 0, Margin = new Thickness(0, 16, 0, 6)
+        };
+        panel.Children.Add(_sounds);
+        _add = new RadioButton
+        {
+            Content = $"Les ajouter à mes {currentSoundCount} son(s) actuel(s)", GroupName = "mode",
+            IsChecked = true, Margin = new Thickness(24, 2, 0, 2)
+        };
+        _replace = new RadioButton
+        {
+            Content = "Remplacer mes sons actuels", GroupName = "mode", Margin = new Thickness(24, 2, 0, 2)
+        };
+        if (currentSoundCount > 0)
+        {
+            panel.Children.Add(_add);
+            panel.Children.Add(_replace);
+        }
+
+        _settings = new CheckBox
+        {
+            Content = new TextBlock
+            {
+                Text = "Réglages : volumes, voix et mixage, apparence, démarrage, raccourci « Tout arrêter », périphériques audio",
+                TextWrapping = TextWrapping.Wrap
+            },
+            IsChecked = true, Margin = new Thickness(0, 12, 0, 0)
+        };
+        panel.Children.Add(_settings);
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Les périphériques audio sont retrouvés par leur nom (micro, casque, VB-Cable) ; ceux absents de ce PC restent inchangés. " +
+                   "Une copie de tes sons et réglages actuels est enregistrée avant l'import. Echobox redémarre ensuite.",
+            Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0)
+        });
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var cancel = new Button { Content = "Annuler", IsCancel = true, Margin = new Thickness(0, 0, 8, 0),
+                                  Style = (Style)Application.Current.Resources["FlatButton"],
+                                  Background = (Brush)Application.Current.Resources["PanelHover"] };
+        _ok = new Button { Content = "Importer", IsDefault = true, Style = (Style)Application.Current.Resources["FlatButton"] };
+        _ok.Click += (_, _) => DialogResult = true;
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(_ok);
+        panel.Children.Add(buttons);
+        Content = panel;
+
+        void Sync(object? s, RoutedEventArgs? e)
+        {
+            _add.IsEnabled = _replace.IsEnabled = _sounds.IsChecked == true;
+            _ok.IsEnabled = _sounds.IsChecked == true || _settings.IsChecked == true;
+        }
+        _sounds.Click += Sync;
+        _settings.Click += Sync;
+        Sync(null, null);
+    }
+}
