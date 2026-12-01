@@ -1,4 +1,4 @@
-# Echobox (v0.7.1)
+# Echobox (v0.7.3)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -21,7 +21,7 @@ L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Ca
 | **C# / .NET 8 + WPF** | Natif Windows, léger, exe unique, accès direct aux API Win32 (raccourcis globaux). |
 | **NAudio 2.2.1** (WASAPI) | Bibliothèque audio .NET de référence : capture micro, sortie vers *deux* périphériques différents en même temps, mélange en temps réel, MP3/WAV/M4A/FLAC. |
 | **VB-Cable** (gratuit) | Écrire un vrai pilote de micro virtuel demande un pilote noyau signé. VB-Cable fait exactement ça et est standard chez les streamers. |
-| **RNNoise** (Xiph, BSD) | Réduction de bruit par réseau de neurones, très légère (10 ms de latence). Appliquée à la voix seule, avant le mélange : les sons ne sont jamais filtrés, contrairement à la suppression de bruit de Discord. Sources dans `native/rnnoise`, compilées en `rnnoise.dll` par la release. |
+| **RNNoise** (Xiph, BSD) | Réduction de bruit par réseau de neurones, très légère. Suivie d'un expandeur guidé par sa détection de parole, qui fait taire le souffle résiduel entre les phrases (30 ms de latence au total). Appliquée à la voix seule, avant le mélange : les sons ne sont jamais filtrés, contrairement à la suppression de bruit de Discord. Sources dans `native/rnnoise`, compilées en `rnnoise.dll` par la release. |
 | **Hook clavier bas niveau** (Win32 `WH_KEYBOARD_LL`) | Raccourcis qui marchent même quand l'appli est réduite ou qu'un jeu est au premier plan, et qui distinguent AltGr de Ctrl+Alt. |
 
 ## Installation
@@ -63,7 +63,7 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 - **Clic droit sur une tuile** : modifier le son, définir le raccourci, changer l'icône (PNG, JPG…), renommer, supprimer.
 - **Modifier le son** : volume propre au son (0 à 400 %, bouton « Normaliser »), début et fin (rognage), avec forme d'onde et aperçu dans le casque seulement. La fenêtre affiche le volume perçu (LUFS) et le pic (dBFS) de la partie gardée, avant et après ton réglage. Le fichier d'origine n'est pas modifié : tu peux tout réinitialiser. Une tuile modifiée affiche « ✂ » et son volume.
 - **Volume perçu (LUFS)** : chaque tuile affiche le volume perçu du son tel qu'il est joué (en liste et en grandes tuiles ; au survol en tuiles compactes). « Normaliser » vise ce volume perçu (norme EBU R128 / ITU-R BS.1770), et non plus le pic comme avant la v0.7 : deux sons normalisés paraissent aussi forts l'un que l'autre. Le pic reste sous −1 dBFS ; un son très dynamique qui saturerait reste donc un peu sous la cible. **Paramètres → Volume des sons** : niveau visé (−18 LUFS conseillé) et « Normaliser tous les sons ».
-- **Paramètres → Voix et mixage** : réduction de bruit de ta voix (activée), porte de bruit qui coupe ton micro sous un seuil (désactivée), baisse des sons quand tu parles (désactivée, −10 dB), limiteur à −1 dBFS sur le micro virtuel (activé). Tout se règle en direct.
+- **Paramètres → Voix et mixage** : réduction de bruit de ta voix (activée, intensité « Normale » ; « Légère » = RNNoise seul comme en v0.7.2, « Forte » = deux passes de RNNoise et silence complet entre les phrases), porte de bruit qui coupe ton micro sous un seuil (désactivée), baisse des sons quand tu parles (désactivée, −10 dB), limiteur à −1 dBFS sur le micro virtuel (activé). Tout se règle en direct.
 - **Vu-mètres** : sous « Mon vrai micro », le niveau de ta voix captée ; sous « Micro virtuel », ce qui part vers Discord.
 - **Tout arrêter** : bouton, et clic droit dessus pour lui donner un raccourci global.
 - **Paramètres → Apparence** : 5 thèmes (Sombre, Clair, Minuit, Néon, Forêt), couleur d'accent, affichage des sons en grandes tuiles, tuiles compactes ou liste.
@@ -91,7 +91,9 @@ Un push sans changement de version ne publie rien. Le workflow peut aussi être 
 
 L'application s'appelait « Soundboard ». Au premier lancement de la v0.6, les sons, icônes, raccourcis et réglages de `%APPDATA%\SoundboardW11` sont repris automatiquement dans `%APPDATA%\Echobox`, et l'ancienne entrée de démarrage automatique est supprimée. Depuis la v0.6.1, Echobox désinstalle elle-même les versions antérieures à chaque démarrage, quelle que soit la façon dont elle a été installée (zip de la release, `install.bat` ou mise à jour automatique) : elle arrête l'ancienne Soundboard ou une copie plus ancienne d'Echobox, supprime `%LOCALAPPDATA%\Programs\SoundboardW11`, les raccourcis « Soundboard » et l'ancien démarrage automatique, et crée le raccourci « Echobox » du menu Démarrer (et du Bureau s'il y en avait un). Les données ne sont jamais supprimées. Dans Clipo, remplace `Soundboard.exe` par `Echobox.exe` dans Réglages → Son → Application de la piste Soundboard.
 
-## Clipo (piste « Soundboard » des clips)
+## Clipo (pistes « Soundboard » et « Micro » des clips)
+
+Depuis la v0.7.3, Echobox publie aussi **ta voix seule, après réduction de bruit** (passe-haut, RNNoise, expandeur, porte, volume « Ma voix »), sans les sons, dans le tube `\\.\pipe\Echobox.Voice` : même protocole v1 (mono, 48 kHz, flottant 32 bits). Clipo 1.4.4 ou plus l'utilise pour sa piste « Micro » quand Echobox est ouverte, au lieu d'enregistrer ton vrai micro avec son souffle ; Echobox fermée, Clipo reprend le périphérique choisi. Le tube « sons seuls » ci-dessous ne change pas.
 
 Depuis la v0.5, Echobox publie pour [Clipo](https://github.com/0xAt0m/Clipo) (0.5 ou plus) une copie des **sons seuls, sans ta voix**. Clipo s'y connecte tout seul ; rien à régler. L'état est visible dans **Paramètres → Clipo**.
 
@@ -120,7 +122,9 @@ Puis ferme les applis audio qui pourraient l'utiliser et relance Echobox. Echobo
 
 **Ma voix disparaît pendant qu'un son joue, ou certains sons sont coupés.** C'est la suppression de bruit de Discord (Krisp) : elle prend les sons pour du bruit. Désactive-la dans Discord, ainsi que l'annulation de l'écho et le contrôle automatique du gain, et laisse Echobox nettoyer ta voix (Paramètres → Voix et mixage → Réduction de bruit). Pour qu'on t'entende mieux par-dessus un son, active « Baisser les sons quand je parle ».
 
-**Il y a un souffle ou un bruit blanc sur mon micro.** Active « Réduction de bruit de ma voix ». S'il reste un bruit quand tu te tais, active aussi « Couper mon micro quand je ne parle pas » et monte le seuil jusqu'à ce que la barre « Mon vrai micro » retombe à zéro quand tu ne parles pas.
+**Il y a un souffle ou un bruit blanc sur mon micro.** Active « Réduction de bruit de ma voix » avec l'intensité « Normale » ou « Forte » : RNNoise seul (« Légère ») laisse un léger souffle quand tu te tais, surtout dans les premières secondes. Seule ta voix est traitée : un son faible de la soundboard n'est jamais coupé ni baissé. **Dans les clips Clipo**, la piste « Micro » reçoit ta voix nettoyée par Echobox depuis Clipo 1.4.4 ; avant, Clipo enregistrait directement ton vrai micro, avec son souffle. S'il reste un bruit quand tu te tais, active aussi « Couper mon micro quand je ne parle pas » et monte le seuil jusqu'à ce que la barre « Mon vrai micro » retombe à zéro quand tu ne parles pas.
+
+**« La mise à jour a échoué : Access to the path '…\AppData\Local\Temp\…\Echobox.exe.old' is denied ».** Echobox a été lancée en double-cliquant sur `Echobox.exe` *à l'intérieur* du zip, sans l'extraire : Windows la fait alors tourner depuis un dossier temporaire où la mise à jour ne peut pas écrire (et qu'il peut vider). Correction : clic droit sur le zip → « Extraire tout… » vers `%LOCALAPPDATA%\Programs\Echobox`, quitte Echobox (zone de notification → Quitter) et lance `Echobox.exe` depuis ce dossier ; le raccourci du menu Démarrer et le démarrage automatique sont repointés tout seuls. Depuis la v0.7.2, Echobox lancée depuis le zip s'installe d'elle-même dans ce dossier et s'y relance, et une mise à jour depuis le zip s'installe aussi là.
 
 **Un raccourci Ctrl+Alt se déclenche quand je tape #, @ ou € avec AltGr.** Windows envoie AltGr comme « Ctrl gauche + Alt droit » : avant la v0.7.1, AltGr+3 lançait donc le son de Ctrl+Alt+3 et le « # » ne s'écrivait pas. Corrigé en v0.7.1 : Echobox repère AltGr et laisse passer le caractère.
 
@@ -165,7 +169,7 @@ src/
   Audio/CachedSound.cs   sons décodés en mémoire
   Audio/FormatAdapters.cs conversion mono/stéréo et fréquence
   Audio/Loudness.cs      volume perçu (LUFS, BS.1770) et pic, filtres biquad
-  Audio/VoiceProcessing.cs réduction de bruit (RNNoise), porte, baisse des sons, limiteur
+  Audio/VoiceProcessing.cs réduction de bruit (RNNoise + expandeur), porte, baisse des sons, limiteur
 native/
   rnnoise/               sources RNNoise v0.1.1 (BSD, voir COPYING)
   build-rnnoise.sh       compile rnnoise.dll (MinGW) ; lancé par le workflow de release

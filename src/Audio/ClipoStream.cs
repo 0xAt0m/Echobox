@@ -6,14 +6,17 @@ using NAudio.Wave;
 namespace Echobox.Audio;
 
 /// <summary>
-/// Publie pour Clipo une copie du mélange « sons seuls » (sans la voix) dans le tube
-/// \\.\pipe\SoundboardW11.Clipo (protocole version 1, voir README). Un seul client,
-/// reconnexion automatique. Vit pendant toute la durée de l'application, indépendamment
+/// Publie pour Clipo un flux audio dans un tube nommé (protocole version 1, voir README).
+/// Deux instances : \\.\pipe\SoundboardW11.Clipo, le mélange « sons seuls » (sans la voix),
+/// et \\.\pipe\Echobox.Voice, ta voix seule après réduction de bruit (sans les sons).
+/// Un seul client par tube, reconnexion automatique. Vit pendant toute la durée de l'application, indépendamment
 /// du moteur audio (qui est relancé à chaque changement de périphérique).
 /// </summary>
 public sealed class ClipoStream : IDisposable
 {
     public const string PipeName = "SoundboardW11.Clipo";
+    /// <summary>Ta voix traitée (passe-haut, RNNoise, expandeur, porte, volume « Ma voix »), sans les sons.</summary>
+    public const string VoicePipeName = "Echobox.Voice";
     public const ushort ProtocolVersion = 1;
     private const ushort FormatFloat32 = 1;
 
@@ -27,7 +30,13 @@ public sealed class ClipoStream : IDisposable
     private volatile int _channels = 2;
     private int _formatVersion;
 
-    public ClipoStream() => _loop = Task.Run(RunAsync);
+    private readonly string _pipeName;
+
+    public ClipoStream(string pipeName = PipeName)
+    {
+        _pipeName = pipeName;
+        _loop = Task.Run(RunAsync);
+    }
 
     /// <summary>Clipo est connecté et reçoit les sons.</summary>
     public bool Connected => _connected;
@@ -62,7 +71,7 @@ public sealed class ClipoStream : IDisposable
             {
                 if (_rate == 0) { await Task.Delay(500, token); continue; }
 
-                using var server = new NamedPipeServerStream(PipeName, PipeDirection.Out, 1,
+                using var server = new NamedPipeServerStream(_pipeName, PipeDirection.Out, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await server.WaitForConnectionAsync(token);
 

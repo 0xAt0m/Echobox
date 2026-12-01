@@ -13,9 +13,11 @@ public sealed record DeviceInfo(string? Id, string Name)
 /// Deux chemins audio indépendants :
 ///
 ///   Chemin « micro virtuel » (ce que Discord entend) :
-///     vrai micro ─► passe-haut ─► réduction de bruit ─► porte ─┐
-///                                                              ├─► mélangeur ─► limiteur ─► « CABLE Input »
-///     sons d'Echobox ─► (baissés quand tu parles) ─────────────┘
+///     vrai micro ─► passe-haut ─► réduction de bruit ─► porte ─► volume ─┬─► Clipo, piste Micro (voix seule)
+///                                                                        │
+///                                                                        ├─► mélangeur ─► limiteur ─► « CABLE Input »
+///     sons d'Echobox ─┬─► (baissés quand tu parles) ─────────────────────┘
+///                     └─► Clipo, piste Soundboard (sons seuls)
 ///
 ///   Chemin « retour casque » (ce que tu entends) :
 ///     sons d'Echobox ─► mélangeur ─► ton casque
@@ -63,6 +65,9 @@ public sealed class AudioEngine : IDisposable
 
     /// <summary>Copie « sons seuls » pour Clipo (facultatif, vit plus longtemps que le moteur).</summary>
     public ClipoStream? Clipo { get; set; }
+
+    /// <summary>Copie « voix seule », après réduction de bruit, pour la piste Micro de Clipo (facultatif).</summary>
+    public ClipoStream? ClipoVoice { get; set; }
 
     private volatile float _micPeak;
     private volatile float _outPeak;
@@ -136,6 +141,7 @@ public sealed class AudioEngine : IDisposable
                 _soundsMicVolume = new VolumeSampleProvider(_soundsToMic) { Volume = soundsToMicVolume };
 
                 var master = new MixingSampleProvider(fmt) { ReadFully = true };
+                bool voiceStarted = false;
                 // Relais Clipo : les sons tels que Discord les reçoit, AVANT l'ajout de la voix.
                 // Les aperçus (monitorOnly) ne passent pas par ici, donc pas dans la piste Clipo.
                 // Les sons sont ensuite baissés pendant que tu parles (si l'option est active) ; Clipo les reçoit sans.
@@ -152,8 +158,12 @@ public sealed class AudioEngine : IDisposable
                         if (mono.WaveFormat.SampleRate != RNNoise.SampleRate)
                             mono = new WdlResamplingSampleProvider(mono, RNNoise.SampleRate);
                         _voice = new VoiceProcessor(mono, Settings);
-                        _micVolume = new VolumeSampleProvider(FormatAdapters.ToStereo(_voice, _virtualRate)) { Volume = micVolume };
-                        master.AddMixerInput(Meter(_micVolume, v => _micPeak = v));
+                        _micVolume = new VolumeSampleProvider(_voice) { Volume = micVolume };
+                        // Relais Clipo « voix seule » : ta voix nettoyée, au volume « Ma voix », AVANT l'ajout des sons.
+                        ISampleProvider voice = ClipoVoice != null ? new ClipoTapSampleProvider(_micVolume, ClipoVoice) : _micVolume;
+                        ClipoVoice?.SetFormat(RNNoise.SampleRate, 1);
+                        voiceStarted = true;
+                        master.AddMixerInput(Meter(FormatAdapters.ToStereo(voice, _virtualRate), v => _micPeak = v));
                     }
                     catch (Exception ex)
                     {
@@ -161,6 +171,7 @@ public sealed class AudioEngine : IDisposable
                     }
                 }
 
+                if (!voiceStarted) ClipoVoice?.SetFormat(0, 1);
                 _limiter = new LimiterSampleProvider(master, Settings);
                 _virtualOut = OpenOutput(dev, Meter(_limiter, v => _outPeak = v));
                 Clipo?.SetFormat(_virtualRate, 2);
@@ -172,12 +183,14 @@ public sealed class AudioEngine : IDisposable
                 Warnings.Add("Micro virtuel indisponible : " + Explain(ex, "CABLE Input"));
                 DisposeVirtualPath();
                 Clipo?.SetFormat(0, 2);
+                ClipoVoice?.SetFormat(0, 1);
             }
         }
         else
         {
             Warnings.Add("Aucun micro virtuel choisi : Discord n'entendra pas les sons. Installe VB-Cable (voir le guide).");
             Clipo?.SetFormat(0, 2);
+            ClipoVoice?.SetFormat(0, 1);
         }
 
         // Chemin retour casque
@@ -278,6 +291,8 @@ public sealed class AudioEngine : IDisposable
     public void Stop()
     {
         StopAll();
+        // Plus de voix : Clipo est déconnecté et reprend ton vrai micro jusqu'au redémarrage du moteur.
+        ClipoVoice?.SetFormat(0, 1);
         _micPeak = 0;
         _outPeak = 0;
         _capture?.StopRecording();

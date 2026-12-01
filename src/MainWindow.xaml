@@ -365,9 +365,14 @@
                             <StackPanel>
                                 <TextBlock Text="Réduction de bruit de ma voix"/>
                                 <TextBlock x:Name="NoiseSuppressionCaption" Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                           Text="Supprime le souffle, le ventilateur et les bruits de fond de ton micro (RNNoise)."/>
+                                           Text="Supprime le souffle, le ventilateur et les bruits de fond de ton micro (RNNoise). Seule ta voix est traitée : les sons ne sont jamais coupés ni baissés."/>
                             </StackPanel>
                         </CheckBox>
+                        <DockPanel x:Name="NoiseLevelPanel" Margin="52,0,0,8">
+                            <TextBlock Text="Intensité" Width="130" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="NoiseLevelCombo" MaxWidth="320" HorizontalAlignment="Left"
+                                      SelectionChanged="NoiseLevel_Changed"/>
+                        </DockPanel>
                         <CheckBox x:Name="NoiseGateCheck" Style="{StaticResource ToggleSwitch}" Click="Mix_Changed">
                             <StackPanel>
                                 <TextBlock Text="Couper mon micro quand je ne parle pas"/>
@@ -476,7 +481,7 @@
                             <TextBlock x:Name="ClipoStatus" Margin="8,0,0,0" TextWrapping="Wrap" Text="En attente de Clipo."/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Text="Echobox envoie à Clipo les sons joués vers Discord, sans ta voix, pour sa piste « Soundboard ». Les aperçus de l'éditeur de son n'y figurent pas."/>
+                                   Text="Echobox envoie à Clipo deux flux séparés : les sons joués vers Discord, sans ta voix, pour sa piste « Soundboard » (les aperçus de l'éditeur de son n'y figurent pas), et ta voix après réduction de bruit, sans les sons, pour sa piste « Micro ». Clipo n'enregistre ainsi plus le souffle de ton vrai micro."/>
                     </StackPanel>
                 </Border>
 

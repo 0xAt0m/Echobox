@@ -101,6 +101,8 @@ public sealed class AppConfig
 
     // Voix et mixage (micro virtuel)
     public bool NoiseSuppression { get; set; } = true;
+    /// <summary>0 = légère (RNNoise seul), 1 = normale, 2 = forte. Voir Audio.NoiseReductionLevel.</summary>
+    public int NoiseReductionLevel { get; set; } = 1;
     public bool NoiseGate { get; set; }
     public float NoiseGateThresholdDb { get; set; } = -50;
     public bool Ducking { get; set; }

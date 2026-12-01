@@ -113,28 +113,84 @@ public static class Updater
         return extracted;
     }
 
+    /// <summary>Dossier d'installation standard (celui d'install.bat).</summary>
+    public static string InstallDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Echobox");
+
+    /// <summary>
+    /// Vrai si l'exe tourne depuis le dossier temporaire : c'est le cas quand on double-clique sur
+    /// Echobox.exe à l'intérieur du zip, sans l'extraire. Ce dossier est en lecture seule pour la
+    /// mise à jour et Windows peut le vider à tout moment.
+    /// </summary>
+    public static bool IsRunningFromTemp()
+    {
+        var exe = Environment.ProcessPath;
+        return exe != null && IsUnder(exe, Path.GetTempPath());
+    }
+
     /// <summary>
     /// Remplace les fichiers de l'appli par ceux de <paramref name="newFiles"/> puis lance la nouvelle version.
+    /// Si l'appli tourne depuis le dossier temporaire (zip ouvert sans extraction), ou si son dossier
+    /// n'est pas modifiable, la nouvelle version est installée dans le dossier standard.
     /// L'appelant doit quitter juste après.
     /// </summary>
     public static void InstallAndRestart(string newFiles, bool startHidden)
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe inconnu.");
         var appDir = Path.GetDirectoryName(exe)!;
-        var replaced = new List<(string target, string backup)>();
+        var targetDir = IsRunningFromTemp() ? InstallDir : appDir;
         try
         {
-            foreach (var src in Directory.EnumerateFiles(newFiles, "*", SearchOption.AllDirectories))
+            CopyFiles(newFiles, targetDir);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException && !SameDir(targetDir, InstallDir))
+        {
+            targetDir = InstallDir;
+            CopyFiles(newFiles, targetDir);
+        }
+        Launch(targetDir, startHidden ? $"{UpdatedArg} {AutoStart.MinimizedArg}" : UpdatedArg);
+    }
+
+    /// <summary>
+    /// Copie la version en cours (lancée depuis le zip) dans le dossier standard et la relance de là.
+    /// Le démarrage automatique et les raccourcis sont repointés par la nouvelle instance.
+    /// L'appelant doit quitter juste après. Renvoie false si la copie a échoué.
+    /// </summary>
+    public static bool RelocateToInstallDir(bool startHidden)
+    {
+        try
+        {
+            var appDir = Path.GetDirectoryName(Environment.ProcessPath)!;
+            CopyFiles(appDir, InstallDir);
+            Launch(InstallDir, startHidden ? $"{RelocatedArg} {AutoStart.MinimizedArg}" : RelocatedArg);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public const string RelocatedArg = "--relocated";
+
+    /// <summary>Copie tous les fichiers de <paramref name="sourceDir"/> dans <paramref name="targetDir"/>,
+    /// en renommant d'abord les fichiers existants (possible même pour un exe en cours d'exécution).
+    /// En cas d'échec, remet l'ancienne version en place.</summary>
+    private static void CopyFiles(string sourceDir, string targetDir)
+    {
+        var replaced = new List<(string target, string? backup)>();
+        try
+        {
+            foreach (var src in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
             {
-                var target = Path.Combine(appDir, Path.GetRelativePath(newFiles, src));
+                if (src.EndsWith(OldSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+                var target = Path.Combine(targetDir, Path.GetRelativePath(sourceDir, src));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                string? backup = null;
                 if (File.Exists(target))
                 {
-                    var backup = target + OldSuffix;
+                    backup = target + OldSuffix;
                     if (File.Exists(backup)) File.Delete(backup);
-                    File.Move(target, backup); // possible même pour l'exe en cours d'exécution
-                    replaced.Add((target, backup));
+                    File.Move(target, backup);
                 }
+                replaced.Add((target, backup));
                 File.Copy(src, target);
             }
         }
@@ -143,13 +199,31 @@ public static class Updater
             // Échec en cours de route : on remet l'ancienne version en place.
             foreach (var (target, backup) in replaced)
             {
-                try { if (File.Exists(target)) File.Delete(target); File.Move(backup, target); } catch { }
+                try
+                {
+                    if (File.Exists(target)) File.Delete(target);
+                    if (backup != null) File.Move(backup, target);
+                }
+                catch { }
             }
             throw;
         }
+    }
 
-        var args = startHidden ? $"{UpdatedArg} {AutoStart.MinimizedArg}" : UpdatedArg;
-        Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = appDir });
+    private static void Launch(string dir, string args)
+    {
+        var exe = Path.Combine(dir, "Echobox.exe");
+        Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir });
+    }
+
+    private static bool SameDir(string a, string b) =>
+        string.Equals(Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar),
+                      Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsUnder(string path, string dir)
+    {
+        var root = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Au démarrage d'une nouvelle version : supprime les fichiers de l'ancienne.</summary>

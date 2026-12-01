@@ -105,13 +105,16 @@ public partial class MainWindow : Window
     private bool _forceRestart;
 
     private readonly ClipoStream? _clipo;
+    private readonly ClipoStream? _clipoVoice;
 
-    public MainWindow(ClipoStream? clipo = null)
+    public MainWindow(ClipoStream? clipo = null, ClipoStream? clipoVoice = null)
     {
         InitializeComponent();
         _config = ConfigStore.Load();
         _clipo = clipo;
+        _clipoVoice = clipoVoice;
         _engine.Clipo = clipo;
+        _engine.ClipoVoice = clipoVoice;
         _deviceDebounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _deviceDebounce.Tick += (_, _) => { _deviceDebounce.Stop(); OnDevicesChanged(); };
         _infoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -508,9 +511,14 @@ public partial class MainWindow : Window
     {
         if (_clipo == null) return;
         var connected = _clipo.Connected;
-        ClipoDot.Fill = connected ? Green : (Brush)FindResource("Muted");
-        ClipoStatus.Text = connected
-            ? "Clipo est connecté : ta piste « Soundboard » reçoit les sons, sans ta voix."
+        var voice = _clipoVoice?.Connected == true;
+        ClipoDot.Fill = connected || voice ? Green : (Brush)FindResource("Muted");
+        ClipoStatus.Text = connected && voice
+            ? "Clipo est connecté : piste « Soundboard » (sons seuls) et piste « Micro » (ta voix nettoyée)."
+            : connected
+            ? "Clipo est connecté : ta piste « Soundboard » reçoit les sons, sans ta voix. Pour la voix nettoyée, mets Clipo à jour (1.4.4 ou plus)."
+            : voice
+            ? "Clipo est connecté : ta piste « Micro » reçoit ta voix nettoyée."
             : _engine.VirtualMicActive
                 ? "En attente de Clipo (il se connecte tout seul quand il est ouvert)."
                 : "Indisponible : le micro virtuel (CABLE Input) n'est pas actif.";
@@ -548,6 +556,19 @@ public partial class MainWindow : Window
         DuckingCheck.IsChecked = _config.Ducking;
         DuckSlider.Value = _config.DuckingDb;
         LimiterCheck.IsChecked = _config.Limiter;
+        NoiseLevelCombo.Items.Clear();
+        foreach (var (level, label) in new[]
+        {
+            (NoiseReductionLevel.Light, "Légère · RNNoise seul"),
+            (NoiseReductionLevel.Normal, "Normale · souffle baissé entre les phrases (conseillé)"),
+            (NoiseReductionLevel.Strong, "Forte · double passe, silence entre les phrases"),
+        })
+        {
+            var item = new ComboBoxItem { Content = label, Tag = level };
+            NoiseLevelCombo.Items.Add(item);
+            if ((int)level == _config.NoiseReductionLevel) NoiseLevelCombo.SelectedItem = item;
+        }
+        if (NoiseLevelCombo.SelectedItem == null) NoiseLevelCombo.SelectedIndex = (int)NoiseReductionLevel.Normal;
         if (!AudioEngine.NoiseSuppressionAvailable)
         {
             NoiseSuppressionCheck.IsEnabled = false;
@@ -577,6 +598,9 @@ public partial class MainWindow : Window
     {
         var m = _engine.Settings;
         m.NoiseSuppression = _config.NoiseSuppression;
+        m.NoiseReductionLevel = Enum.IsDefined(typeof(NoiseReductionLevel), _config.NoiseReductionLevel)
+            ? (NoiseReductionLevel)_config.NoiseReductionLevel
+            : NoiseReductionLevel.Normal;
         m.NoiseGate = _config.NoiseGate;
         m.GateThresholdDb = _config.NoiseGateThresholdDb;
         m.Ducking = _config.Ducking;
@@ -585,6 +609,9 @@ public partial class MainWindow : Window
         GateLabel.Text = $"Seuil : {_config.NoiseGateThresholdDb:0} dB";
         DuckLabel.Text = $"Baisse : {_config.DuckingDb:0} dB";
         GatePanel.IsEnabled = _config.NoiseGate;
+        bool denoiseOn = _config.NoiseSuppression && AudioEngine.NoiseSuppressionAvailable;
+        NoiseLevelPanel.IsEnabled = denoiseOn;
+        NoiseLevelPanel.Opacity = denoiseOn ? 1 : 0.45;
         DuckPanel.IsEnabled = _config.Ducking;
         GatePanel.Opacity = _config.NoiseGate ? 1 : 0.45;
         DuckPanel.Opacity = _config.Ducking ? 1 : 0.45;
@@ -597,6 +624,14 @@ public partial class MainWindow : Window
         _config.NoiseGate = NoiseGateCheck.IsChecked == true;
         _config.Ducking = DuckingCheck.IsChecked == true;
         _config.Limiter = LimiterCheck.IsChecked == true;
+        ApplyMixSettings();
+        ConfigStore.Save(_config);
+    }
+
+    private void NoiseLevel_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || NoiseLevelCombo.SelectedItem is not ComboBoxItem { Tag: NoiseReductionLevel level }) return;
+        _config.NoiseReductionLevel = (int)level;
         ApplyMixSettings();
         ConfigStore.Save(_config);
     }
