@@ -1,15 +1,23 @@
-# Installe VB-Cable (micro virtuel utilisé par Echobox) s'il n'est pas déjà présent.
+﻿# Installe VB-Cable (micro virtuel utilisé par Echobox) s'il n'est pas déjà présent.
 # Appelé par install.bat. Codes de sortie : 0 = déjà installé, 2 = vient d'être installé
 # (redémarrage conseillé), 1 = échec.
 # VB-Cable est un logiciel gratuit (donationware) de VB-Audio : il est téléchargé depuis le site officiel.
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest est très lent avec la barre de progression
 
 function Test-VBCable {
     try {
         $dev = Get-CimInstance Win32_SoundDevice -ErrorAction Stop |
             Where-Object { $_.Name -like '*VB-Audio*Cable*' -or $_.ProductName -like '*VB-Audio*Cable*' }
-        return [bool]$dev
-    } catch { return $false }
+        if ($dev) { return $true }
+    } catch { }
+    try {
+        # Point de terminaison audio « CABLE Input » (sortie) déclaré par le pilote.
+        $names = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' -ErrorAction Stop |
+            ForEach-Object { (Get-ItemProperty (Join-Path $_.PSPath 'Properties') -ErrorAction SilentlyContinue).'{a45c254e-df1c-4efd-8020-67d146a850e0},2' }
+        if ($names -contains 'CABLE Input') { return $true }
+    } catch { }
+    return $false
 }
 
 if (Test-VBCable) { Write-Host 'VB-Cable est deja installe.'; exit 0 }
@@ -40,8 +48,11 @@ try {
     # -i : installer, -h : sans fenetre. Le pilote demande toujours l'accord de Windows.
     $p = Start-Process -FilePath $setup.FullName -ArgumentList '-i', '-h' -WorkingDirectory $setup.DirectoryName `
         -Verb RunAs -Wait -PassThru
-    Start-Sleep -Seconds 2
-    if (Test-VBCable) { Write-Host 'VB-Cable est installe.'; exit 2 }
+    # Le pilote peut finir de s'installer un peu après la fin du programme d'installation.
+    for ($i = 0; $i -lt 30; $i++) {
+        if (Test-VBCable) { Write-Host 'VB-Cable est installe.'; exit 2 }
+        Start-Sleep -Seconds 2
+    }
     throw "l'installation n'a pas abouti (code $($p.ExitCode))"
 } catch {
     Write-Host ''
