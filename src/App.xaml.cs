@@ -11,6 +11,7 @@ public partial class App : Application
     private bool _ownsMutex;
     private EventWaitHandle? _showEvent;
     private Audio.ClipoStream? _clipo;
+    private Audio.ClipoStream? _clipoVoice;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -56,7 +57,8 @@ public partial class App : Application
 
         // Le tube pour Clipo démarre avec l'application, même si la fenêtre reste cachée.
         _clipo = new Audio.ClipoStream();
-        var window = new MainWindow(_clipo);
+        _clipoVoice = new Audio.ClipoStream(Audio.ClipoStream.VoicePipeName);
+        var window = new MainWindow(_clipo, _clipoVoice);
         MainWindow = window;
         var autoStarted = e.Args.Contains(AutoStart.MinimizedArg);
         if (!(autoStarted && window.StartMinimizedSetting)) window.Show();
@@ -74,6 +76,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _clipo?.Dispose();
+        _clipoVoice?.Dispose();
         if (_ownsMutex) { try { _singleInstance?.ReleaseMutex(); } catch { } }
         _singleInstance?.Dispose();
         base.OnExit(e);

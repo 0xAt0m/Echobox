@@ -105,13 +105,16 @@ public partial class MainWindow : Window
     private bool _forceRestart;
 
     private readonly ClipoStream? _clipo;
+    private readonly ClipoStream? _clipoVoice;
 
-    public MainWindow(ClipoStream? clipo = null)
+    public MainWindow(ClipoStream? clipo = null, ClipoStream? clipoVoice = null)
     {
         InitializeComponent();
         _config = ConfigStore.Load();
         _clipo = clipo;
+        _clipoVoice = clipoVoice;
         _engine.Clipo = clipo;
+        _engine.ClipoVoice = clipoVoice;
         _deviceDebounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _deviceDebounce.Tick += (_, _) => { _deviceDebounce.Stop(); OnDevicesChanged(); };
         _infoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -508,9 +511,14 @@ public partial class MainWindow : Window
     {
         if (_clipo == null) return;
         var connected = _clipo.Connected;
-        ClipoDot.Fill = connected ? Green : (Brush)FindResource("Muted");
-        ClipoStatus.Text = connected
-            ? "Clipo est connecté : ta piste « Soundboard » reçoit les sons, sans ta voix."
+        var voice = _clipoVoice?.Connected == true;
+        ClipoDot.Fill = connected || voice ? Green : (Brush)FindResource("Muted");
+        ClipoStatus.Text = connected && voice
+            ? "Clipo est connecté : piste « Soundboard » (sons seuls) et piste « Micro » (ta voix nettoyée)."
+            : connected
+            ? "Clipo est connecté : ta piste « Soundboard » reçoit les sons, sans ta voix. Pour la voix nettoyée, mets Clipo à jour (1.4.4 ou plus)."
+            : voice
+            ? "Clipo est connecté : ta piste « Micro » reçoit ta voix nettoyée."
             : _engine.VirtualMicActive
                 ? "En attente de Clipo (il se connecte tout seul quand il est ouvert)."
                 : "Indisponible : le micro virtuel (CABLE Input) n'est pas actif.";

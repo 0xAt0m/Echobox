@@ -481,7 +481,7 @@
                             <TextBlock x:Name="ClipoStatus" Margin="8,0,0,0" TextWrapping="Wrap" Text="En attente de Clipo."/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Text="Echobox envoie à Clipo les sons joués vers Discord, sans ta voix, pour sa piste « Soundboard ». Les aperçus de l'éditeur de son n'y figurent pas."/>
+                                   Text="Echobox envoie à Clipo deux flux séparés : les sons joués vers Discord, sans ta voix, pour sa piste « Soundboard » (les aperçus de l'éditeur de son n'y figurent pas), et ta voix après réduction de bruit, sans les sons, pour sa piste « Micro ». Clipo n'enregistre ainsi plus le souffle de ton vrai micro."/>
                     </StackPanel>
                 </Border>
 
