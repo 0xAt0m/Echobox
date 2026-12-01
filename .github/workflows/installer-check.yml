@@ -1,0 +1,39 @@
+# Vérifie sur chaque pull request que l'installeur Windows (Echobox-Setup.exe) se construit.
+# Rien n'est publié : l'installeur est seulement joint au run comme artefact, pour un essai.
+name: Installeur (vérification)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compiler
+        shell: pwsh
+        run: |
+          dotnet publish src -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+          # rnnoise.dll est compilée par le workflow de release ; un fichier vide suffit pour tester l'installeur.
+          New-Item -ItemType File publish\rnnoise.dll -Force | Out-Null
+      - name: Construire l'installeur
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content src/Echobox.csproj
+          $version = ($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1).Trim()
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installation d''Inno Setup impossible' }
+          }
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\publish" "/DOutputDir=$PWD" installer\Echobox.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC a echoue (code $LASTEXITCODE)" }
+          if (-not (Test-Path Echobox-Setup.exe)) { throw 'Echobox-Setup.exe absent' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Echobox-Setup
+          path: Echobox-Setup.exe
