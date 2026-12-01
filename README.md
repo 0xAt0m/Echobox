@@ -28,9 +28,10 @@ L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Ca
 
 Télécharge `Echobox-win-x64.zip` depuis la dernière [release](../../releases/latest), décompresse-le dans un dossier, puis double-clic sur **`install.bat`**. Il fait tout :
 
-1. installe le **runtime .NET 8 Desktop** s'il manque (avec `winget`, sinon le script officiel de Microsoft dans ton profil) ;
-2. ferme Echobox si elle tourne (et l'ancienne Soundboard), installe dans `%LOCALAPPDATA%\Programs\Echobox` et crée les raccourcis « Echobox » sur le Bureau et dans le menu Démarrer ;
-3. installe **VB-Cable** s'il manque (téléchargé depuis vb-audio.com). Windows demande deux confirmations : l'autorisation administrateur, puis l'installation du pilote audio VB-Audio. **Redémarre le PC** ensuite, puis vérifie dans Paramètres Windows → Son que la sortie est ton casque et l'entrée ton vrai micro (l'installation de VB-Cable met parfois « CABLE Input » par défaut).
+1. installe le **runtime .NET 8 Desktop** s'il manque : installeur officiel de Microsoft lancé en administrateur (réponds Oui à la demande de Windows), sinon, si tu refuses, dans ton profil utilisateur. Le script vérifie ensuite que .NET 8 fonctionne vraiment ;
+2. installe **VB-Cable** s'il manque (téléchargé depuis vb-audio.com), même si .NET a échoué. Windows demande deux confirmations : l'autorisation administrateur, puis l'installation du pilote audio VB-Audio ;
+3. ferme Echobox si elle tourne (et l'ancienne Soundboard), installe dans `%LOCALAPPDATA%\Programs\Echobox` et crée les raccourcis « Echobox » sur le Bureau et dans le menu Démarrer ;
+4. si VB-Cable vient d'être installé, propose de **redémarrer maintenant** (M) ou **plus tard** (P). Après le redémarrage, vérifie dans Paramètres Windows → Son que la sortie est ton casque et l'entrée ton vrai micro (l'installation de VB-Cable met parfois « CABLE Input » par défaut).
 
 Depuis le code source, le même `install.bat` (à la racine du dépôt) installe le **SDK .NET 8** s'il manque, compile, puis fait les mêmes étapes.
 
@@ -192,6 +193,7 @@ src/
   Audio/Loudness.cs      volume perçu (LUFS, BS.1770) et pic, filtres biquad
   Audio/VoiceProcessing.cs réduction de bruit (RNNoise + expandeur), porte, baisse des sons, limiteur
 install.bat              installation (.NET 8, VB-Cable, Echobox), dans le dépôt et dans le zip de release
+install-dotnet.ps1       détection, installation et vérification de .NET 8 (appelé par install.bat)
 install-vbcable.ps1      détection et installation de VB-Cable (appelé par install.bat)
 native/
   rnnoise/               sources RNNoise v0.1.1 (BSD, voir COPYING)

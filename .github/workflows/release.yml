@@ -79,8 +79,8 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path publish\rnnoise.dll)) { throw 'rnnoise.dll absente du paquet' }
-          # install.bat installe .NET 8 Desktop et VB-Cable s'ils manquent, puis copie Echobox.exe.
-          Copy-Item install.bat, install-vbcable.ps1, uninstall.bat publish\
+          # install.bat installe .NET 8 Desktop (install-dotnet.ps1) et VB-Cable s'ils manquent, puis copie Echobox.exe.
+          Copy-Item install.bat, install-dotnet.ps1, install-vbcable.ps1, uninstall.bat publish\
           Compress-Archive -Path publish\* -DestinationPath Echobox-win-x64.zip
           $hash = (Get-FileHash Echobox-win-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Echobox-win-x64.zip" | Out-File -Encoding ascii -NoNewline Echobox-win-x64.zip.sha256
