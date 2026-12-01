@@ -519,6 +519,24 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Sauvegarde -->
+                <Border Style="{StaticResource Card}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <Button Style="{StaticResource FlatButton}" Background="{DynamicResource PanelHover}"
+                                    Content="Exporter…" Click="ExportBackup_Click" Margin="0,0,8,0"/>
+                            <Button Style="{StaticResource FlatButton}" Background="{DynamicResource PanelHover}"
+                                    Content="Importer…" Click="ImportBackup_Click"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Text="Sauvegarde" Margin="0"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       Text="Exporte tes sons (icônes, raccourcis, volumes, rognages) et tous tes réglages dans un fichier .zip, puis importe-le sur un autre PC."/>
+                            <TextBlock x:Name="BackupStatus" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
                 <!-- À propos -->
                 <Border Style="{StaticResource Card}">
                     <DockPanel>
