@@ -355,6 +355,8 @@ public static class Backup
         to.VoiceMonitorMode = from.VoiceMonitorMode;
         to.VoiceMonitorVolume = from.VoiceMonitorVolume;
         to.VoiceEffectCue = from.VoiceEffectCue;
+        to.ScaleKey = from.ScaleKey;
+        to.Scale = from.Scale;
         to.LoudnessTarget = from.LoudnessTarget;
     }
 

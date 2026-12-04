@@ -42,6 +42,30 @@ public partial class MainWindow
         VoiceMonitorVolSlider.Value = _config.VoiceMonitorVolume;
         _engine.SetVoiceMonitorVolume(_config.VoiceMonitorVolume);
         EffectCueCheck.IsChecked = _config.VoiceEffectCue;
+
+        ScaleKeyCombo.Items.Clear();
+        for (int k = 0; k < 12; k++)
+        {
+            var item = new ComboBoxItem { Content = Music.NoteNames[k], Tag = k };
+            ScaleKeyCombo.Items.Add(item);
+            if (k == ((_config.ScaleKey % 12) + 12) % 12) ScaleKeyCombo.SelectedItem = item;
+        }
+        ScaleCombo.Items.Clear();
+        foreach (var (scale, label) in new[]
+        {
+            (MusicalScale.Major, "Majeure"),
+            (MusicalScale.Minor, "Mineure"),
+            (MusicalScale.Pentatonic, "Pentatonique (très juste)"),
+            (MusicalScale.Chromatic, "Chromatique (toutes les notes)"),
+        })
+        {
+            var item = new ComboBoxItem { Content = label, Tag = scale };
+            ScaleCombo.Items.Add(item);
+            if ((int)scale == _config.Scale) ScaleCombo.SelectedItem = item;
+        }
+        if (ScaleCombo.SelectedItem == null) ScaleCombo.SelectedIndex = 0;
+        _engine.Settings.ScaleKey = _config.ScaleKey;
+        _engine.Settings.Scale = Enum.IsDefined(typeof(MusicalScale), _config.Scale) ? (MusicalScale)_config.Scale : MusicalScale.Major;
         _voiceUiLoading = false;
 
         BuildEffectTiles();
@@ -182,11 +206,21 @@ public partial class MainWindow
         EffectAmountSlider.Value = AmountOf(info);
         EffectAmountLabel.Text = "Intensité : " + info.AmountText((float)EffectAmountSlider.Value);
         _voiceUiLoading = false;
+        ScalePanel.Visibility = VoiceEffectInfo.UsesScale(info.Kind) ? Visibility.Visible : Visibility.Collapsed;
         EffectAmountHint.Text = active == VoiceEffectKind.None
             ? "Active l'effet pour l'entendre pendant que tu règles son intensité."
-            : info.Kind is VoiceEffectKind.Deep or VoiceEffectKind.High or VoiceEffectKind.Monster
-                ? "Change la hauteur de ta voix. Ajoute environ 20 ms de latence, imperceptible dans Discord."
-                : "Réglé en direct : tes amis entendent le changement tout de suite.";
+            : info.Kind switch
+            {
+                VoiceEffectKind.Deep or VoiceEffectKind.High or VoiceEffectKind.Monster =>
+                    "Change la hauteur de ta voix. Ajoute environ 20 ms de latence, imperceptible dans Discord.",
+                VoiceEffectKind.Autotune =>
+                    "Chante ! Ta voix est recalée sur les notes de la tonalité choisie. À fond, le saut de note est instantané (effet robot) ; plus bas, plus naturel. Ajoute environ 30 ms de latence.",
+                VoiceEffectKind.Vocoder =>
+                    "Un synthé chante la note de la gamme la plus proche de ta voix, avec tes mots. Articule bien. L'intensité ajoute un chœur (quinte et octave).",
+                VoiceEffectKind.Harmony =>
+                    "Marche surtout quand tu chantes ou parles en tenant les voyelles. Ajoute environ 30 ms de latence.",
+                _ => "Réglé en direct : tes amis entendent le changement tout de suite."
+            };
 
         VoiceMonitorVolLabel.Text = $"Volume · {VoiceMonitorVolSlider.Value:P0}";
         var monitorOff = _engine.Settings.VoiceMonitorMode == VoiceMonitorMode.Never;
@@ -220,6 +254,22 @@ public partial class MainWindow
         _config.VoiceEffectAmounts[info.Id] = v;
         _engine.Settings.SetEffectAmount(info.Kind, v);
         EffectAmountLabel.Text = "Intensité : " + info.AmountText(v);
+        ConfigStore.Save(_config);
+    }
+
+    private void Scale_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || _voiceUiLoading) return;
+        if (ScaleKeyCombo.SelectedItem is ComboBoxItem { Tag: int key })
+        {
+            _config.ScaleKey = key;
+            _engine.Settings.ScaleKey = key;
+        }
+        if (ScaleCombo.SelectedItem is ComboBoxItem { Tag: MusicalScale scale })
+        {
+            _config.Scale = (int)scale;
+            _engine.Settings.Scale = scale;
+        }
         ConfigStore.Save(_config);
     }
 

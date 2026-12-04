@@ -1,4 +1,4 @@
-# Echobox (v0.10)
+# Echobox (v0.12)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -88,6 +88,10 @@ Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué 
 | Écho | répétitions toutes les 280 ms | nombre et volume des répétitions |
 | Cathédrale | réverbération de grande salle (Freeverb) | taille et volume de la salle |
 | Distorsion | voix saturée | gain |
+| Autotune (v0.12) | ta voix est recalée sur les notes de la tonalité choisie (détection YIN + PSOLA, formants gardés) | vitesse de correction : à fond, saut instantané façon « robot » |
+| Vocodeur (v0.12) | synthé à 20 bandes qui chante la note de la gamme la plus proche de ta voix, avec tes mots | chœur (quinte et octave en dessous) |
+| Harmonie (v0.12) | ta voix + tierce et quinte au-dessus : chœur à trois voix | volume des deux voix ajoutées |
+| Chorus (v0.12) | voix doublée et épaissie (trois copies légèrement décalées) | profondeur |
 
 - **Clic** sur un effet : il s'active ; re-clic : retour à ta voix normale. Le changement se fait par fondu de 30 ms (pas de clic audible).
 - **Clic droit** : raccourci clavier global. Le raccourci fonctionne en bascule (activer / couper), y compris en jeu. « Voix normale » peut aussi avoir son raccourci pour tout couper. Un bip dans ton casque confirme (montant = activé, descendant = coupé) ; tes amis ne l'entendent pas.
@@ -96,7 +100,8 @@ Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué 
 - Echobox démarre toujours avec ta voix normale (l'effet actif n'est pas gardé). L'effet en cours s'affiche dans la barre latérale (clic dessus pour le couper) et dans l'infobulle de l'icône de notification.
 - Latence ajoutée vers Discord : aucune pour les filtres, ≈ 20 ms pour les changements de hauteur.
 - Clipo (piste « Micro ») reçoit ta voix avec son effet, comme Discord.
-- Pas encore d'autotune ni de vocodeur : prévus pour une version suivante.
+- **Tonalité et gamme** (autotune et vocodeur) : tonique de Do à Si, gamme majeure (défaut), mineure, pentatonique ou chromatique. Avec « chromatique », l'autotune recale sur n'importe quel demi-ton : c'est le réglage le plus discret.
+- Latence de l'autotune et de l'harmonie : ≈ 30 ms (analyse de la hauteur + deux périodes de voix).
 
 ## Exporter, partager et importer (v0.11)
 
@@ -234,6 +239,7 @@ src/
   Models.cs              configuration (%APPDATA%\Echobox\config.json)
   Audio/AudioEngine.cs   capture micro, mélange, deux sorties
   Audio/VoiceEffects.cs  effets de voix, retour de la voix dans le casque, bip de confirmation
+  Audio/VoiceEffectsAdvanced.cs  détection de hauteur (YIN), PSOLA, autotune, vocodeur, harmonie, chorus
   MainWindow.VoiceEffects.cs  page « Effets de voix »
   Audio/CachedSound.cs   sons décodés en mémoire
   Audio/FormatAdapters.cs conversion mono/stéréo et fréquence
