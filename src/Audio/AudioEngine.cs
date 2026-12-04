@@ -13,16 +13,20 @@ public sealed record DeviceInfo(string? Id, string Name)
 /// Deux chemins audio indépendants :
 ///
 ///   Chemin « micro virtuel » (ce que Discord entend) :
-///     vrai micro ─► passe-haut ─► réduction de bruit ─► porte ─► volume ─┬─► Clipo, piste Micro (voix seule)
-///                                                                        │
+///     vrai micro ─► passe-haut ─► réduction de bruit ─► porte ─► effet de voix ─┬─► (copie vers le casque, facultative)
+///                                                                               ▼
+///                                                                            volume ─┬─► Clipo, piste Micro (voix seule)
+///                                                                                    │
 ///                                                                        ├─► mélangeur ─► limiteur ─► « CABLE Input »
 ///     sons d'Echobox ─┬─► (baissés quand tu parles) ─────────────────────┘
 ///                     └─► Clipo, piste Soundboard (sons seuls)
 ///
 ///   Chemin « retour casque » (ce que tu entends) :
-///     sons d'Echobox ─► mélangeur ─► ton casque
+///     sons d'Echobox ─► mélangeur ─► volume ─┬─► ton casque
+///     ta voix (copie, avec son effet) ─► volume ─┘
 ///
-/// Ta voix n'est pas renvoyée dans ton casque (pas d'écho de toi-même).
+/// Par défaut, ta voix n'est renvoyée dans ton casque que quand un effet est actif, pour que tu
+/// entendes ce que tes amis entendent (réglable : jamais, avec un effet, toujours).
 /// </summary>
 public sealed class AudioEngine : IDisposable
 {
@@ -42,6 +46,11 @@ public sealed class AudioEngine : IDisposable
     private VolumeSampleProvider? _soundsMicVolume;
     private VolumeSampleProvider? _monitorVolume;
     private VoiceProcessor? _voice;
+    private VoiceEffectsProcessor? _effects;
+    private VolumeSampleProvider? _voiceMonitorVolume;
+    private MixingSampleProvider? _monitorMix;
+    private readonly VoiceMonitorBuffer _voiceMonitor = new(RNNoise.SampleRate);
+    private float _voiceMonitorLevel = 0.8f;
     private LimiterSampleProvider? _limiter;
     private int _virtualRate;
     private int _monitorRate;
@@ -59,6 +68,9 @@ public sealed class AudioEngine : IDisposable
 
     /// <summary>Vrai pendant que tu parles (sert à baisser les sons, affiché dans l'interface).</summary>
     public bool Speaking => _voice?.Speaking == true;
+
+    /// <summary>Un effet de voix est en train de modifier ta voix.</summary>
+    public bool VoiceEffectActive => _effects?.Active == true;
 
     /// <summary>Atténuation actuelle du limiteur en dB (0 = n'agit pas).</summary>
     public float LimiterReductionDb => _limiter?.GainReductionDb ?? 0;
@@ -158,7 +170,16 @@ public sealed class AudioEngine : IDisposable
                         if (mono.WaveFormat.SampleRate != RNNoise.SampleRate)
                             mono = new WdlResamplingSampleProvider(mono, RNNoise.SampleRate);
                         _voice = new VoiceProcessor(mono, Settings);
-                        _micVolume = new VolumeSampleProvider(_voice) { Volume = micVolume };
+                        _effects = new VoiceEffectsProcessor(_voice, Settings);
+                        // Copie vers le casque avant le volume « Ma voix » : le casque a son propre réglage.
+                        var fx = _effects;
+                        var tapped = new VoiceMonitorTap(fx, _voiceMonitor, () => Settings.VoiceMonitorMode switch
+                        {
+                            VoiceMonitorMode.Always => true,
+                            VoiceMonitorMode.WithEffect => Settings.VoiceEffect != VoiceEffectKind.None || fx.Active,
+                            _ => false
+                        });
+                        _micVolume = new VolumeSampleProvider(tapped) { Volume = micVolume };
                         // Relais Clipo « voix seule » : ta voix nettoyée, au volume « Ma voix », AVANT l'ajout des sons.
                         ISampleProvider voice = ClipoVoice != null ? new ClipoTapSampleProvider(_micVolume, ClipoVoice) : _micVolume;
                         ClipoVoice?.SetFormat(RNNoise.SampleRate, 1);
@@ -203,7 +224,15 @@ public sealed class AudioEngine : IDisposable
                 var fmt = WaveFormat.CreateIeeeFloatWaveFormat(_monitorRate, 2);
                 _soundsToMonitor = new MixingSampleProvider(fmt) { ReadFully = true };
                 _monitorVolume = new VolumeSampleProvider(_soundsToMonitor) { Volume = monitorVolume };
-                _monitorOut = OpenOutput(dev, _monitorVolume);
+                _voiceMonitor.Clear();
+                _voiceMonitorVolume = new VolumeSampleProvider(FormatAdapters.ToStereo(_voiceMonitor, _monitorRate))
+                {
+                    Volume = _voiceMonitorLevel
+                };
+                _monitorMix = new MixingSampleProvider(fmt) { ReadFully = true };
+                _monitorMix.AddMixerInput(_monitorVolume);
+                _monitorMix.AddMixerInput(_voiceMonitorVolume);
+                _monitorOut = OpenOutput(dev, _monitorMix);
                 var mo = _monitorOut;
                 mo.PlaybackStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(mo, _monitorOut)) _faulted = true; };
             }
@@ -214,6 +243,8 @@ public sealed class AudioEngine : IDisposable
                 _monitorOut = null;
                 _soundsToMonitor = null;
                 _monitorVolume = null;
+                _voiceMonitorVolume = null;
+                _monitorMix = null;
             }
         }
     }
@@ -305,6 +336,8 @@ public sealed class AudioEngine : IDisposable
         _monitorOut = null;
         _soundsToMonitor = null;
         _monitorVolume = null;
+        _voiceMonitorVolume = null;
+        _monitorMix = null;
     }
 
     private void DisposeVirtualPath()
@@ -314,6 +347,7 @@ public sealed class AudioEngine : IDisposable
         _virtualOut = null;
         _voice?.Dispose();
         _voice = null;
+        _effects = null;
         _limiter = null;
         _soundsToMic = null;
         _soundsMicVolume = null;
@@ -388,6 +422,21 @@ public sealed class AudioEngine : IDisposable
     public void SetMicVolume(float v) { if (_micVolume != null) _micVolume.Volume = v; }
     public void SetSoundsToMicVolume(float v) { if (_soundsMicVolume != null) _soundsMicVolume.Volume = v; }
     public void SetMonitorVolume(float v) { if (_monitorVolume != null) _monitorVolume.Volume = v; }
+
+    /// <summary>Volume de ta voix dans ton casque (quand elle y est renvoyée).</summary>
+    public void SetVoiceMonitorVolume(float v)
+    {
+        _voiceMonitorLevel = v;
+        if (_voiceMonitorVolume != null) _voiceMonitorVolume.Volume = v;
+    }
+
+    /// <summary>Bip court dans le casque seulement (confirmation d'un raccourci d'effet).</summary>
+    public void PlayCue(bool on)
+    {
+        var mix = _monitorMix;
+        if (mix == null) return;
+        mix.AddMixerInput(FormatAdapters.ToStereo(new CueSampleProvider(RNNoise.SampleRate, on), _monitorRate));
+    }
 
     public void Dispose() => Stop();
 }

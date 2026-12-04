@@ -137,6 +137,7 @@ public partial class MainWindow : Window
         MonVolSlider.Value = _config.MonitorVolume;
         UpdateVolumeLabels();
         InitMixControls();
+        InitVoiceEffects();
 
         AutoStartCheck.IsChecked = _config.AutoStart;
         StartMinimizedCheck.IsChecked = _config.StartMinimized;
@@ -227,10 +228,11 @@ public partial class MainWindow : Window
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
-        if (SoundsPage == null || SettingsPage == null) return; // pendant InitializeComponent
-        var settings = sender == NavSettings;
-        SoundsPage.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
-        SettingsPage.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        if (SoundsPage == null || SettingsPage == null || VoicePage == null) return; // pendant InitializeComponent
+        SoundsPage.Visibility = sender == NavSounds ? Visibility.Visible : Visibility.Collapsed;
+        VoicePage.Visibility = sender == NavVoice ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.Visibility = sender == NavSettings ? Visibility.Visible : Visibility.Collapsed;
+        if (sender == NavVoice) UpdateVoiceEffectUi();
     }
 
     // ---------- Périphériques ----------
@@ -314,6 +316,7 @@ public partial class MainWindow : Window
                       _config.MicVolume, _config.SoundsToMicVolume, _config.MonitorVolume);
         if (IsHealthy()) _retryDelaySeconds = 5;
         UpdateStatus();
+        UpdateVoiceEffectUi();
     }
 
     private bool IsHealthy() =>
@@ -1168,6 +1171,7 @@ public partial class MainWindow : Window
                 foreach (var other in _config.Sounds.Where(o => o != s && dlg.Result.SameAs(o.Hotkey)))
                     other.Hotkey = null;
                 if (dlg.Result.SameAs(_config.StopAllHotkey)) _config.StopAllHotkey = null;
+                RemoveEffectHotkey(dlg.Result);
                 s.Hotkey = dlg.Result;
             }
             ConfigStore.Save(_config);
@@ -1186,6 +1190,7 @@ public partial class MainWindow : Window
             else if (dlg.Result != null)
             {
                 foreach (var other in _config.Sounds.Where(o => dlg.Result.SameAs(o.Hotkey))) other.Hotkey = null;
+                RemoveEffectHotkey(dlg.Result);
                 _config.StopAllHotkey = dlg.Result;
             }
             ConfigStore.Save(_config);
@@ -1282,6 +1287,7 @@ public partial class MainWindow : Window
         }
         if (_config.StopAllHotkey != null && !_hotkeys.Register(_config.StopAllHotkey, _engine.StopAll))
             _hotkeyConflicts.Add("stop");
+        RegisterEffectHotkeys();
 
         StopAllText.Text = _config.StopAllHotkey == null ? "Tout arrêter" : $"Tout arrêter · {_config.StopAllHotkey}";
         StopHotkeyButton.Content = _config.StopAllHotkey?.ToString() ?? "Définir…";

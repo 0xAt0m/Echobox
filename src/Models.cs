@@ -109,6 +109,17 @@ public sealed class AppConfig
     public float DuckingDb { get; set; } = -10;
     public bool Limiter { get; set; } = true;
 
+    // Effets de voix. L'effet actif n'est pas gardé : Echobox démarre toujours avec ta voix normale.
+    /// <summary>Raccourci de chaque effet, par identifiant (« robot », « deep »…, « none » = voix normale).</summary>
+    public Dictionary<string, HotkeyDef> VoiceEffectHotkeys { get; set; } = new();
+    /// <summary>Intensité réglée pour chaque effet (0..1), par identifiant.</summary>
+    public Dictionary<string, float> VoiceEffectAmounts { get; set; } = new();
+    /// <summary>0 = jamais, 1 = seulement avec un effet, 2 = toujours. Voir Audio.VoiceMonitorMode.</summary>
+    public int VoiceMonitorMode { get; set; } = 1;
+    public float VoiceMonitorVolume { get; set; } = 0.8f;
+    /// <summary>Bip dans le casque quand un raccourci active ou coupe un effet.</summary>
+    public bool VoiceEffectCue { get; set; } = true;
+
     /// <summary>Volume perçu visé par « Normaliser » (LUFS).</summary>
     public int LoudnessTarget { get; set; } = -18;
 

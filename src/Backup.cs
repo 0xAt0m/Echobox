@@ -140,6 +140,8 @@ public static class Backup
             }
 
             config.Sounds ??= new();
+            config.VoiceEffectHotkeys ??= new();
+            config.VoiceEffectAmounts ??= new();
             config.Sounds = config.Sounds
                 .Where(s => !string.IsNullOrEmpty(s.FileName) && File.Exists(Path.Combine(dir, "sounds", SafeName(s.FileName))))
                 .ToList();
@@ -218,8 +220,9 @@ public static class Backup
                     }
                 }
 
-                // Un raccourci déjà pris par un autre son (ou par « Tout arrêter ») n'est pas repris.
-                if (item.Hotkey != null && (result.Sounds.Any(s => item.Hotkey.SameAs(s.Hotkey)) || item.Hotkey.SameAs(result.StopAllHotkey)))
+                // Un raccourci déjà pris par un autre son (ou par « Tout arrêter », ou un effet de voix) n'est pas repris.
+                if (item.Hotkey != null && (result.Sounds.Any(s => item.Hotkey.SameAs(s.Hotkey)) || item.Hotkey.SameAs(result.StopAllHotkey) ||
+                                            result.VoiceEffectHotkeys.Values.Any(h => item.Hotkey.SameAs(h))))
                 {
                     item.Hotkey = null;
                     report.HotkeysDropped++;
