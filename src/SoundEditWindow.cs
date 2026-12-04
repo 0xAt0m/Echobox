@@ -85,8 +85,8 @@ public sealed class SoundEditWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Icon = AppIcon.Image;
-        Background = (Brush)Application.Current.Resources["Bg"];
-        Foreground = (Brush)Application.Current.Resources["Fg"];
+        SetResourceReference(BackgroundProperty, "Bg");
+        SetResourceReference(ForegroundProperty, "Fg");
         var fg = (Brush)Application.Current.Resources["Fg"];
         var muted = (Brush)Application.Current.Resources["Muted"];
         var flat = (Style)Application.Current.Resources["FlatButton"];
