@@ -1,15 +1,16 @@
-# Echobox (v0.7.3)
+# Echobox (v0.10)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
 ## Comment ça marche
 
 ```
-Ton vrai micro ─► nettoyage de la voix ─┐
-   (passe-haut, réduction de bruit,       ├─► mélange ─► limiteur ─► « CABLE Input » ═══► « CABLE Output » ─► Discord
-    porte facultative)                    │
-Sons d'Echobox ─► (baissés quand tu parles, facultatif)
-              └─► ton casque (retour des sons uniquement, pas de ta voix)
+Ton vrai micro ─► nettoyage de la voix ─► effet de voix ─┐
+   (passe-haut, réduction de bruit,      (facultatif)      ├─► mélange ─► limiteur ─► « CABLE Input » ═══► « CABLE Output » ─► Discord
+    porte facultative)                         │           │
+                                               │  Sons d'Echobox ─► (baissés quand tu parles, facultatif)
+                                               ▼              │
+                          ton casque ◄─ ta voix (avec un effet) + les sons
 ```
 
 L'application capture ton micro, y ajoute les sons, et envoie le tout dans VB-Cable. Discord écoute le bout « CABLE Output » du câble comme s'il s'agissait d'un micro. Ta voix et les sons passent ensemble, à tout moment.
@@ -71,6 +72,31 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 - *Sensibilité d'entrée* : en automatique, ou réglée assez bas pour que les sons passent même quand tu ne parles pas. Avec « Appuyer pour parler », les sons ne passent que touche enfoncée.
 
 **Dans Windows** : ne mets pas « CABLE Output » comme sortie par défaut et n'active pas « Écouter ce périphérique » dessus (sinon double son).
+
+## Effets de voix (v0.10)
+
+Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué à ta voix avant le mélange : les sons ne sont jamais modifiés.
+
+| Effet | Ce qu'il fait | Réglage « Intensité » |
+|---|---|---|
+| Grave | voix plus basse | −2 à −12 demi-tons (défaut −6) |
+| Aiguë | voix plus haute, façon dessin animé | +2 à +12 demi-tons (défaut +7) |
+| Monstre | très grave, aigus coupés, légère saturation | −5 à −12 demi-tons |
+| Robot | modulation en anneau à 50 Hz + résonance métallique | dosage avec ta voix |
+| Radio | talkie-walkie : bande 500–2600 Hz, saturation, grésillement seulement quand tu parles | saturation |
+| Téléphone | bande 300–3400 Hz, 8 kHz, quantification façon vieux réseau | dégradation |
+| Écho | répétitions toutes les 280 ms | nombre et volume des répétitions |
+| Cathédrale | réverbération de grande salle (Freeverb) | taille et volume de la salle |
+| Distorsion | voix saturée | gain |
+
+- **Clic** sur un effet : il s'active ; re-clic : retour à ta voix normale. Le changement se fait par fondu de 30 ms (pas de clic audible).
+- **Clic droit** : raccourci clavier global. Le raccourci fonctionne en bascule (activer / couper), y compris en jeu. « Voix normale » peut aussi avoir son raccourci pour tout couper. Un bip dans ton casque confirme (montant = activé, descendant = coupé) ; tes amis ne l'entendent pas.
+- **Intensité** : réglée en direct pour l'effet sélectionné, mémorisée par effet.
+- **M'entendre dans le casque** : ta voix avec son effet est renvoyée dans ton casque *seulement quand un effet est actif* (défaut), *toujours* ou *jamais*, avec son propre volume. Elle arrive avec un léger retard (≈ 0,1 s) : capture, réduction de bruit et passage par le câble virtuel.
+- Echobox démarre toujours avec ta voix normale (l'effet actif n'est pas gardé). L'effet en cours s'affiche dans la barre latérale (clic dessus pour le couper) et dans l'infobulle de l'icône de notification.
+- Latence ajoutée vers Discord : aucune pour les filtres, ≈ 20 ms pour les changements de hauteur.
+- Clipo (piste « Micro ») reçoit ta voix avec son effet, comme Discord.
+- Pas encore d'autotune ni de vocodeur : prévus pour une version suivante.
 
 ## Changer de PC : exporter et importer (v0.8)
 
@@ -197,6 +223,8 @@ src/
   LegacyCleanup.cs       désinstallation des versions antérieures
   Models.cs              configuration (%APPDATA%\Echobox\config.json)
   Audio/AudioEngine.cs   capture micro, mélange, deux sorties
+  Audio/VoiceEffects.cs  effets de voix, retour de la voix dans le casque, bip de confirmation
+  MainWindow.VoiceEffects.cs  page « Effets de voix »
   Audio/CachedSound.cs   sons décodés en mémoire
   Audio/FormatAdapters.cs conversion mono/stéréo et fréquence
   Audio/Loudness.cs      volume perçu (LUFS, BS.1770) et pic, filtres biquad

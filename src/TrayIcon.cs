@@ -26,10 +26,26 @@ public sealed class TrayIcon : IDisposable
         _icon.MouseClick += (_, e) => { if (e.Button == WinForms.MouseButtons.Left) open(); };
     }
 
+    private string _status = "";
+    private string? _effect;
+
     public void SetStatus(string text)
     {
+        _status = text;
+        UpdateText();
+    }
+
+    /// <summary>Effet de voix actif, affiché dans l'infobulle (null = voix normale).</summary>
+    public void SetEffect(string? name)
+    {
+        _effect = name;
+        UpdateText();
+    }
+
+    private void UpdateText()
+    {
         // Infobulle limitée à 63 caractères par Windows.
-        var t = "Echobox – " + text;
+        var t = "Echobox – " + _status + (_effect != null ? $" · effet {_effect}" : "");
         _icon.Text = t.Length > 63 ? t[..63] : t;
     }
 
