@@ -48,6 +48,10 @@ public static class Music
 /// Détection de la hauteur de la voix (algorithme YIN, de Cheveigné et Kawahara, 2002).
 /// Pour rester léger, l'analyse se fait à 12 kHz sur 25 ms, toutes les 10 ms : environ 5 millions
 /// d'opérations par seconde. Plage : 70 à 1000 Hz (voix parlée et chantée, homme ou femme).
+///
+/// Réglée pour la voix parlée, bien moins régulière que le chant (v0.13) : seuil tolérant, repli sur
+/// le meilleur minimum quand il est assez net, garde contre les erreurs d'octave, et maintien de la
+/// dernière hauteur pendant 80 ms quand une trame douteuse tombe au milieu d'un mot.
 /// </summary>
 internal sealed class PitchTracker
 {
@@ -58,8 +62,10 @@ internal sealed class PitchTracker
     private const int Window = 300;             // 25 ms
     private const int Hop = Fs / 100;           // 10 ms
     private const int Need = Window + MaxLag;
-    private const float Threshold = 0.15f;
+    private const float Threshold = 0.3f;       // premier creux sous ce seuil
+    private const float Fallback = 0.5f;        // sinon, meilleur creux accepté s'il est sous ce seuil
     private const float MinRms = 0.003f;        // ≈ −50 dBFS : en dessous, on considère qu'il n'y a pas de voix
+    private const int HoldFrames = 8;           // 80 ms de maintien
 
     private readonly Biquad _aa1 = Biquad.LowPass(Dsp.Rate, 2500, 0.707);
     private readonly Biquad _aa2 = Biquad.LowPass(Dsp.Rate, 2500, 0.707);
@@ -67,6 +73,8 @@ internal sealed class PitchTracker
     private readonly float[] _frame = new float[Need];
     private readonly float[] _d = new float[MaxLag + 2];
     private int _w, _phase, _sinceHop, _filled;
+    private float _last;        // dernière hauteur fiable
+    private int _sinceLast = 1000;
 
     /// <summary>Fréquence fondamentale en Hz, ou 0 si la trame n'est pas voisée (silence, consonne).</summary>
     public float Frequency { get; private set; }
@@ -77,6 +85,8 @@ internal sealed class PitchTracker
         Array.Clear(_ring);
         _w = _phase = _sinceHop = _filled = 0;
         Frequency = 0;
+        _last = 0;
+        _sinceLast = 1000;
     }
 
     public void Push(float x)
@@ -101,8 +111,21 @@ internal sealed class PitchTracker
             _frame[k] = v;
             if (k < Window) energy += v * v;
         }
-        if (Math.Sqrt(energy / Window) < MinRms) { Frequency = 0; return; }
+        var rms = Math.Sqrt(energy / Window);
+        if (rms < MinRms) { _sinceLast = 1000; Frequency = 0; return; }
+        var f = Detect();
+        if (f > 0)
+        {
+            _last = f;
+            _sinceLast = 0;
+            Frequency = f;
+        }
+        else if (++_sinceLast <= HoldFrames && rms > MinRms * 3) Frequency = _last; // trou bref au milieu d'un mot
+        else Frequency = 0;
+    }
 
+    private float Detect()
+    {
         // Différence moyenne normalisée cumulée.
         _d[0] = 1;
         double running = 0;
@@ -120,7 +143,33 @@ internal sealed class PitchTracker
             if (found < 0 && tau >= MinLag + 1 && _d[tau - 1] < Threshold && _d[tau] > _d[tau - 1])
                 found = tau - 1; // premier minimum sous le seuil
         }
-        if (found < 0) { Frequency = 0; return; }
+        if (found < 0)
+        {
+            // Pas de creux net : on prend le meilleur, s'il reste assez marqué.
+            int best = MinLag + 1;
+            for (int tau = MinLag + 2; tau < MaxLag; tau++) if (_d[tau] < _d[best]) best = tau;
+            if (_d[best] > Fallback) return 0;
+            found = best;
+        }
+
+        // Garde contre les erreurs d'octave : si la hauteur précédente est récente et que le creux au double
+        // (ou à la moitié) de la période est presque aussi bon, on reste près de la hauteur précédente.
+        if (_last > 0 && _sinceLast <= HoldFrames)
+        {
+            var prevLag = Fs / _last;
+            foreach (var alt in new[] { found * 2, found / 2 })
+            {
+                if (alt <= MinLag || alt >= MaxLag) continue;
+                if (Math.Abs(alt - prevLag) < Math.Abs(found - prevLag) * 0.5 && _d[alt] < _d[found] + 0.15f)
+                {
+                    // Affine sur le minimum local voisin.
+                    int b = alt;
+                    for (int t2 = Math.Max(MinLag, alt - 2); t2 <= Math.Min(MaxLag - 1, alt + 2); t2++) if (_d[t2] < _d[b]) b = t2;
+                    found = b;
+                    break;
+                }
+            }
+        }
 
         // Interpolation parabolique autour du minimum.
         double t = found;
@@ -128,56 +177,96 @@ internal sealed class PitchTracker
         {
             double a = _d[found - 1], b = _d[found], c = _d[found + 1];
             var den = a - 2 * b + c;
-            if (Math.Abs(den) > 1e-9) t += 0.5 * (a - c) / den;
+            if (Math.Abs(den) > 1e-9) t += Math.Clamp(0.5 * (a - c) / den, -1, 1);
         }
-        Frequency = (float)(Fs / t);
+        return (float)(Fs / t);
     }
 }
 
 /// <summary>
 /// Changement de hauteur par PSOLA (superposition-addition synchrone de la période) : la voix est
-/// découpée en grains de deux périodes, recollés plus serrés (plus aigu) ou plus espacés (plus grave).
-/// Contrairement à la ligne à retard, les formants ne bougent pas : la voix reste naturelle.
-/// Les parties non voisées (consonnes, souffle) passent telles quelles.
-/// Latence fixe : 1300 échantillons (27 ms), le temps d'avoir deux périodes de la voix la plus grave.
+/// découpée en grains de deux périodes, centrés sur ses impulsions (marques d'analyse), puis recollés
+/// plus serrés (plus aigu) ou plus espacés (plus grave). Les formants ne bougent pas : la voix reste naturelle.
+///
+/// Les marques d'analyse suivent la voix d'elle-même (une par période, recalées sur le pic de la forme
+/// d'onde) ; chaque marque de synthèse prend la marque d'analyse la plus proche dans le temps. Avec un
+/// rapport de 1, la sortie est exactement l'entrée retardée. Les parties non voisées (consonnes, souffle)
+/// sont découpées en grains fixes de 5 ms et ressortent telles quelles.
+/// Latence fixe : 1600 échantillons (33 ms), le temps d'avoir deux périodes et demie de la voix la plus grave.
 /// </summary>
 internal sealed class PsolaShifter
 {
-    public const int Latency = 1300;
+    public const int Latency = 1600;
     private const int Size = 8192;
     private const int Mask = Size - 1;
     private const int MaxPeriod = 600;   // 80 Hz
     private const int MinPeriod = 40;    // 1200 Hz
     private const int UnvoicedPeriod = 240;
+    private const int MarkCount = 256;
 
     private readonly float[] _in = new float[Size];
+    private readonly float[] _lp = new float[Size];   // voix très filtrée (presque le fondamental seul) pour repérer les pics
     private readonly float[] _out = new float[Size];
-    private long _i, _nextS, _lastA;
+    // Un passe-bas fort ne laisse que le fondamental : un seul pic net par période, toujours le même.
+    private readonly Biquad _lpf = Biquad.LowPass(Dsp.Rate, 320, 0.707);
+    private readonly Biquad _lpf2 = Biquad.LowPass(Dsp.Rate, 320, 0.707);
+    // Marques d'analyse : position et période associée (tampon circulaire, de la plus ancienne à la plus récente).
+    private readonly long[] _markPos = new long[MarkCount];
+    private readonly int[] _markT = new int[MarkCount];
+    private int _markHead, _markLen;
+    private long _i, _nextA, _nextS;
+    private bool _lastVoiced;
 
     public void Reset()
     {
-        Array.Clear(_in); Array.Clear(_out);
-        _i = _nextS = _lastA = 0;
+        Array.Clear(_in); Array.Clear(_lp); Array.Clear(_out);
+        _lpf.Reset(); _lpf2.Reset();
+        _markHead = _markLen = 0;
+        _i = _nextA = _nextS = 0;
+        _lastVoiced = false;
     }
 
     /// <param name="period">Période de la voix en échantillons (0 = non voisé).</param>
     /// <param name="ratio">Rapport de hauteur voulu (2 = une octave plus haut).</param>
-    public float Process(float x, float period, float ratio)
+    /// <param name="targetPeriod">
+    /// Si &gt; 0 : période de sortie imposée (autotune). Les grains sont posés exactement à cet écart,
+    /// quelle que soit la hauteur d'entrée : la note de sortie est parfaitement juste et stable.
+    /// </param>
+    public float Process(float x, float period, float ratio, float targetPeriod = 0)
     {
         _in[_i & Mask] = x;
-        int T;
-        float r;
-        if (period > 0) { T = Math.Clamp((int)MathF.Round(period), MinPeriod, MaxPeriod); r = Math.Clamp(ratio, 0.5f, 2f); }
-        else { T = UnvoicedPeriod; r = 1f; }
+        _lp[_i & Mask] = (float)_lpf2.Process(_lpf.Process(x));
+        bool voiced = period > 0;
+        int T = voiced ? Math.Clamp((int)MathF.Round(period), MinPeriod, MaxPeriod) : UnvoicedPeriod;
+        float r = voiced ? Math.Clamp(ratio, 0.5f, 2f) : 1f;
 
-        // On pose chaque grain dès que les échantillons de sa seconde moitié sont arrivés.
-        while (_nextS + T <= _i)
+        // 1. Marques d'analyse : une par période, posées dès qu'on voit un quart de période après elles.
+        while (_nextA + T / 4 <= _i)
         {
-            // Marque d'analyse : la plus récente, sur une grille d'une période, qui ne dépasse pas la marque de synthèse.
-            if (_lastA > _nextS) _lastA = _nextS;
-            while (_lastA + T <= _nextS) _lastA += T;
-            AddGrain(_lastA, _nextS, T, 1f / r);
-            _nextS += Math.Max(1, (int)MathF.Round(T / r));
+            long a = _nextA;
+            if (voiced)
+            {
+                // Recalage sur le pic le plus proche : les grains successifs restent en phase avec la voix.
+                if (_lastVoiced && _markLen > 0) a = Peak(a - T / 4, a + T / 4);
+                else a = Peak(a - T / 2, a + T / 4);
+            }
+            AddMark(a, T);
+            _nextA = Math.Max(a, _nextA - T / 4) + T;
+            _lastVoiced = voiced;
+        }
+
+        // 2. Marques de synthèse : on pose chaque grain dès que les échantillons dont il a besoin sont arrivés.
+        while (_nextS + T * 3 / 2 <= _i && _markLen > 0)
+        {
+            int k = Nearest(_nextS);
+            long a = _markPos[k];
+            int ta = _markT[k];
+            float hop;
+            if (!voiced) hop = ta;
+            else if (targetPeriod > 0) hop = Math.Clamp(targetPeriod, ta * 0.5f, ta * 2f);
+            else hop = ta / r;
+            AddGrain(a, _nextS, ta, hop / ta);
+            _nextS += Math.Max(1, (int)MathF.Round(hop));
         }
 
         var o = (_i - Latency) & Mask;
@@ -185,6 +274,41 @@ internal sealed class PsolaShifter
         _out[o] = 0;
         _i++;
         return y;
+    }
+
+    private long Peak(long from, long to)
+    {
+        if (to > _i - 1) to = _i - 1;
+        if (from < _i - Size + 1) from = _i - Size + 1;
+        long best = Math.Max(from, Math.Min(to, _nextA));
+        float bv = float.MinValue;
+        for (long t = from; t <= to; t++)
+        {
+            var v = _lp[t & Mask];
+            if (v > bv) { bv = v; best = t; }
+        }
+        return best;
+    }
+
+    private void AddMark(long pos, int T)
+    {
+        int idx = (_markHead + _markLen) % MarkCount;
+        if (_markLen == MarkCount) { _markHead = (_markHead + 1) % MarkCount; _markLen--; idx = (_markHead + _markLen) % MarkCount; }
+        _markPos[idx] = pos;
+        _markT[idx] = T;
+        _markLen++;
+    }
+
+    /// <summary>Marque d'analyse la plus proche de s (et on oublie les plus anciennes, devenues inutiles).</summary>
+    private int Nearest(long s)
+    {
+        while (_markLen > 1)
+        {
+            int next = (_markHead + 1) % MarkCount;
+            if (Math.Abs(_markPos[next] - s) <= Math.Abs(_markPos[_markHead] - s)) { _markHead = next; _markLen--; }
+            else break;
+        }
+        return _markHead;
     }
 
     private void AddGrain(long a, long s, int T, float gain)
@@ -237,9 +361,13 @@ internal sealed class AutotuneEffect : IVoiceEffect
                 var want = (float)(_held - midi);
                 _shift += (want - _shift) * coef;
                 period = Dsp.Rate / f;
+                // Période de sortie imposée : la note visée (moins le reste de glissement s'il y en a).
+                var outHz = Music.ToHz(midi + _shift);
+                buffer[offset + i] = _shifter.Process(x, period, 1f, (float)(Dsp.Rate / outHz));
+                continue;
             }
-            else _held = -1;
-            buffer[offset + i] = _shifter.Process(x, period, MathF.Pow(2f, _shift / 12f));
+            _held = -1;
+            buffer[offset + i] = _shifter.Process(x, 0, 1f);
         }
     }
 }
@@ -261,7 +389,7 @@ internal sealed class HarmonyEffect : IVoiceEffect
 
     public void Process(float[] buffer, int offset, int count, float amount)
     {
-        var level = 0.55f * amount;
+        var level = 0.75f * amount;
         for (int i = 0; i < count; i++)
         {
             var x = buffer[offset + i];
@@ -285,7 +413,8 @@ internal sealed class HarmonyEffect : IVoiceEffect
 /// synthétiseur (dents de scie). Le synthé chante la note de la gamme la plus proche de ta voix et
 /// garde la dernière note quand tu ne fais que chuchoter ou articuler. Les bandes aiguës utilisent
 /// du bruit pour que les consonnes (s, ch, t) restent compréhensibles.
-/// L'intensité ajoute un chœur : quinte au-dessus et octave en dessous.
+/// L'intensité ajoute un chœur : quinte et octave au-dessus (v0.13 : plus d'octave en dessous, qui alourdissait).
+/// Le synthé joue une octave au-dessus de la note de ta voix, et les aigus sont relevés.
 /// </summary>
 internal sealed class VocoderEffect : IVoiceEffect
 {
@@ -301,9 +430,10 @@ internal sealed class VocoderEffect : IVoiceEffect
     private readonly float[] _env = new float[Bands];
     private readonly float _attack, _release;
     private readonly Random _rng = new(7);
+    private readonly Biquad _presence = Biquad.HighShelf(Dsp.Rate, 2500, 6, 0.707);
     private double _ph1, _ph2, _ph3;
-    private double _freq = Music.ToHz(48); // do 3 au départ
-    private double _targetFreq = Music.ToHz(48);
+    private double _freq = Music.ToHz(60); // do 4 au départ
+    private double _targetFreq = Music.ToHz(60);
 
     public VocoderEffect(MixSettings settings)
     {
@@ -328,6 +458,7 @@ internal sealed class VocoderEffect : IVoiceEffect
         _tracker.Reset();
         foreach (var f in _mod1.Concat(_mod2).Concat(_car1).Concat(_car2)) f.Reset();
         Array.Clear(_env);
+        _presence.Reset();
         _ph1 = _ph2 = _ph3 = 0;
     }
 
@@ -353,13 +484,14 @@ internal sealed class VocoderEffect : IVoiceEffect
             var x = buffer[offset + i];
             _tracker.Push(x);
             var f = _tracker.Frequency;
-            if (f > 0) _targetFreq = Music.ToHz(Music.Snap(Music.ToMidi(f), key, scale));
+            // Une octave au-dessus de ta voix : timbre de robot chanteur, plus clair et plus lisible que la note réelle.
+            if (f > 0) _targetFreq = Music.ToHz(Music.Snap(Music.ToMidi(f), key, scale) + 12);
             _freq += (_targetFreq - _freq) * glide;
 
             var inc = _freq / Dsp.Rate;
             var carrier = Saw(ref _ph1, inc);
             if (amount > 0.01f)
-                carrier += amount * 0.7f * (Saw(ref _ph2, inc * 1.4983) + Saw(ref _ph3, inc * 0.5));
+                carrier += amount * 0.6f * (Saw(ref _ph2, inc * 1.4983) + Saw(ref _ph3, inc * 2));
             var noise = (float)(_rng.NextDouble() * 2 - 1);
 
             float y = 0;
@@ -372,7 +504,7 @@ internal sealed class VocoderEffect : IVoiceEffect
                 var c = (float)_car2[b].Process(_car1[b].Process(_noiseBand[b] ? noise : carrier));
                 y += c * _env[b];
             }
-            buffer[offset + i] = y * 9f;
+            buffer[offset + i] = (float)_presence.Process(y) * 5f;
         }
     }
 }
