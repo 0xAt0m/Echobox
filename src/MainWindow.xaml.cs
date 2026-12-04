@@ -950,26 +950,41 @@ public partial class MainWindow : Window
     public void NotifyImported() =>
         _tray.Notify("Sauvegarde importée", $"{_config.Sounds.Count} son(s) dans Echobox.");
 
-    private void ExportBackup_Click(object sender, RoutedEventArgs e)
+    private void ExportBackup_Click(object sender, RoutedEventArgs e) => OpenExport(null);
+
+    /// <summary>Menu d'une tuile : exporter ce son seul, pour le partager.</summary>
+    private void ShareSound_Click(object sender, RoutedEventArgs e)
     {
+        if (ItemOf(sender) is { } s) OpenExport(new[] { s.Id });
+    }
+
+    private void OpenExport(IReadOnlyCollection<string>? preselected)
+    {
+        var choice = new ExportBackupWindow(_config, preselected) { Owner = this };
+        if (choice.ShowDialog() != true) return;
+        var options = choice.Options;
+        var settings = (options.Parts & BackupParts.Settings) != 0;
+
         var dlg = new SaveFileDialog
         {
-            Title = "Exporter les sons et réglages d'Echobox",
-            FileName = Backup.DefaultFileName,
+            Title = settings ? "Exporter les sons et réglages d'Echobox" : "Exporter des sons d'Echobox",
+            FileName = Backup.SuggestFileName(_config, options),
             DefaultExt = ".zip",
-            Filter = "Sauvegarde Echobox (*.zip)|*.zip",
+            Filter = "Archive Echobox (*.zip)|*.zip",
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
         if (dlg.ShowDialog(this) != true) return;
         try
         {
             Mouse.OverrideCursor = Cursors.Wait;
-            var count = Backup.Export(_config, dlg.FileName);
+            var count = Backup.Export(_config, dlg.FileName, options);
             Mouse.OverrideCursor = null;
-            BackupStatus.Text = $"{count} son(s) et tous les réglages exportés dans {dlg.FileName}.";
-            if (MessageBox.Show(this,
-                    $"{count} son(s) et tous les réglages ont été exportés dans :\n{dlg.FileName}\n\n" +
-                    "Sur l'autre PC : installe Echobox, puis Réglages → Sauvegarde → Importer.\n\nOuvrir le dossier ?",
+            var what = settings ? $"{count} son(s) et les réglages choisis" : $"{count} son(s)";
+            BackupStatus.Text = $"{what} exporté(s) dans {dlg.FileName}.";
+            var next = settings
+                ? "Sur l'autre PC : installe Echobox, puis Réglages → Sauvegarde → Importer."
+                : "Envoie ce fichier à tes amis : dans Echobox, ils font Réglages → Sauvegarde → Importer, ou le glissent sur la fenêtre.";
+            if (MessageBox.Show(this, $"{what} exporté(s) dans :\n{dlg.FileName}\n\n{next}\n\nOuvrir le dossier ?",
                     "Export terminé", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
                 OpenShell("/select,\"" + dlg.FileName + "\"", "explorer.exe");
         }
@@ -984,36 +999,42 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Importer une sauvegarde Echobox",
-            Filter = "Sauvegarde Echobox (*.zip)|*.zip",
+            Title = "Importer une sauvegarde ou des sons Echobox",
+            Filter = "Archive Echobox (*.zip)|*.zip",
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(this) == true) ImportArchive(dlg.FileName);
+    }
 
+    /// <summary>Importe une archive exportée par Echobox (bouton Importer, ou .zip glissé sur la fenêtre).</summary>
+    private void ImportArchive(string path)
+    {
         BackupContents backup;
-        try { backup = Backup.Read(dlg.FileName); }
+        try { backup = Backup.Read(path); }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Impossible de lire cette sauvegarde : " + ex.Message, "Echobox", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, "Impossible de lire ce fichier : " + ex.Message, "Echobox", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
+        ImportOptions options;
+        AppConfig result;
+        ImportReport report;
         using (backup)
         {
-            var choice = new ImportBackupWindow(backup.Manifest, _config.Sounds.Count) { Owner = this };
+            var choice = new ImportBackupWindow(backup, _config.Sounds.Count) { Owner = this };
             if (choice.ShowDialog() != true) return;
-            var options = choice.Options;
-            if (options.Sounds && options.ReplaceSounds && _config.Sounds.Count > 0 &&
-                MessageBox.Show(this, $"Tes {_config.Sounds.Count} son(s) actuel(s) seront remplacés par ceux de la sauvegarde.\n" +
+            options = choice.Options;
+            if (options.Parts.HasFlag(BackupParts.Sounds) && options.ReplaceSounds && _config.Sounds.Count > 0 &&
+                MessageBox.Show(this, $"Tes {_config.Sounds.Count} son(s) actuel(s) seront remplacés.\n" +
                                       "Une copie de secours est faite avant. Continuer ?",
                                 "Remplacer les sons", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
                 return;
 
-            ImportReport report;
             try
             {
                 Mouse.OverrideCursor = Cursors.Wait;
                 _engine.StopAll();
-                (_, report) = Backup.Import(_config, backup, options);
+                (result, report) = Backup.Import(_config, backup, options);
             }
             catch (Exception ex)
             {
@@ -1022,26 +1043,45 @@ public partial class MainWindow : Window
                 return;
             }
             finally { Mouse.OverrideCursor = null; }
-
-            var lines = new List<string>();
-            if (options.Sounds)
-            {
-                lines.Add($"{report.Added} son(s) importé(s).");
-                if (report.AlreadyPresent > 0) lines.Add($"{report.AlreadyPresent} son(s) déjà présent(s), non dupliqué(s).");
-                if (report.HotkeysDropped > 0) lines.Add($"{report.HotkeysDropped} raccourci(s) déjà utilisé(s) ici, non repris : à redéfinir.");
-            }
-            if (report.SettingsImported)
-            {
-                lines.Add("Réglages importés.");
-                if (report.DevicesNotFound > 0)
-                    lines.Add($"{report.DevicesNotFound} périphérique(s) audio absent(s) de ce PC : vérifie la page Réglages.");
-            }
-            lines.Add("");
-            lines.Add($"Copie de secours de l'état précédent : {report.SafetyCopy}");
-            lines.Add("");
-            lines.Add("Echobox va redémarrer pour appliquer l'import.");
-            MessageBox.Show(this, string.Join("\n", lines), "Import terminé", MessageBoxButton.OK, MessageBoxImage.Information);
         }
+
+        var lines = new List<string>();
+        if (report.Imported.HasFlag(BackupParts.Sounds))
+        {
+            lines.Add($"{report.Added} son(s) importé(s).");
+            if (report.AlreadyPresent > 0) lines.Add($"{report.AlreadyPresent} son(s) déjà présent(s), non dupliqué(s).");
+            if (report.HotkeysDropped > 0) lines.Add($"{report.HotkeysDropped} raccourci(s) déjà utilisé(s) ici, non repris : à redéfinir.");
+        }
+        var settings = new List<string>();
+        if (report.Imported.HasFlag(BackupParts.Audio)) settings.Add("audio et voix");
+        if (report.Imported.HasFlag(BackupParts.Shortcuts)) settings.Add("raccourcis");
+        if (report.Imported.HasFlag(BackupParts.Appearance)) settings.Add("apparence et démarrage");
+        if (settings.Count > 0) lines.Add("Réglages importés : " + string.Join(", ", settings) + ".");
+        if (report.DevicesNotFound > 0)
+            lines.Add($"{report.DevicesNotFound} périphérique(s) audio absent(s) de ce PC : vérifie la page Réglages.");
+
+        if (!options.NeedsRestart)
+        {
+            // Sons seulement : appliqués tout de suite, sans redémarrer.
+            _config.Sounds = result.Sounds;
+            foreach (var id in _cache.Keys.Where(id => _config.Sounds.All(s => s.Id != id)).ToList())
+                _cache.TryRemove(id, out _);
+            foreach (var s in _config.Sounds.ToList()) Task.Run(() => TryLoad(s));
+            RegisterHotkeys();
+            RefreshTiles();
+            MeasureMissingInBackground();
+            NavSounds.IsChecked = true;
+            ShowInfo(string.Join(" ", lines));
+            return;
+        }
+
+        // Des réglages changent : l'instance actuelle ne doit plus rien écrire, puis elle redémarre.
+        ConfigStore.Frozen = true;
+        lines.Add("");
+        lines.Add($"Copie de secours de l'état précédent : {report.SafetyCopy}");
+        lines.Add("");
+        lines.Add("Echobox va redémarrer pour appliquer l'import.");
+        MessageBox.Show(this, string.Join("\n", lines), "Import terminé", MessageBoxButton.OK, MessageBoxImage.Information);
         RestartAfterImport();
     }
 
@@ -1125,7 +1165,11 @@ public partial class MainWindow : Window
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ImportFiles(files);
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        // Une archive Echobox (sons partagés par un ami, sauvegarde) glissée sur la fenêtre.
+        var archive = files.FirstOrDefault(f => System.IO.Path.GetExtension(f).Equals(".zip", StringComparison.OrdinalIgnoreCase));
+        if (archive != null) { ImportArchive(archive); return; }
+        ImportFiles(files);
     }
 
     private void ImportFiles(IEnumerable<string> paths)

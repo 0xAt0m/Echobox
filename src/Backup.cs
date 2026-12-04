@@ -1,17 +1,39 @@
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Echobox.Audio;
 using NAudio.CoreAudioApi;
 
 namespace Echobox;
+
+/// <summary>Ce qu'une archive contient (tout, pour changer de PC, ou seulement quelques sons à partager).</summary>
+[Flags]
+public enum BackupParts
+{
+    None = 0,
+    /// <summary>Sons, avec icônes, volumes et rognages.</summary>
+    Sounds = 1,
+    /// <summary>Raccourcis clavier des sons.</summary>
+    SoundHotkeys = 2,
+    /// <summary>Périphériques, volumes, voix et mixage, intensité des effets de voix, normalisation.</summary>
+    Audio = 4,
+    /// <summary>Raccourcis « Tout arrêter » et des effets de voix.</summary>
+    Shortcuts = 8,
+    /// <summary>Thème, couleur, disposition, démarrage, mises à jour.</summary>
+    Appearance = 16,
+    Settings = Audio | Shortcuts | Appearance,
+    All = Sounds | SoundHotkeys | Settings
+}
 
 /// <summary>Description d'une sauvegarde (fichier manifest.json de l'archive).</summary>
 public sealed class BackupManifest
 {
     public const string FormatName = "echobox-backup";
     public string Format { get; set; } = FormatName;
-    public int FormatVersion { get; set; } = 1;
+    public int FormatVersion { get; set; } = 2;
+    /// <summary>Parties présentes. Absent (archives v1, avant la v0.11) : tout.</summary>
+    public BackupParts? Parts { get; set; }
     public string? AppVersion { get; set; }
     public DateTime CreatedAt { get; set; }
     public int SoundCount { get; set; }
@@ -21,15 +43,30 @@ public sealed class BackupManifest
     public string? InputDeviceName { get; set; }
     public string? VirtualMicDeviceName { get; set; }
     public string? MonitorDeviceName { get; set; }
+
+    [JsonIgnore]
+    public BackupParts Contents => Parts ?? BackupParts.All;
+    public bool Has(BackupParts part) => (Contents & part) == part;
+}
+
+/// <summary>Ce que l'utilisateur choisit d'exporter.</summary>
+public sealed class ExportOptions
+{
+    public BackupParts Parts { get; set; } = BackupParts.All;
+    /// <summary>Sons à exporter (identifiants). null = tous.</summary>
+    public IReadOnlyCollection<string>? SoundIds { get; set; }
 }
 
 /// <summary>Ce que l'utilisateur choisit d'importer.</summary>
 public sealed class ImportOptions
 {
-    public bool Sounds { get; set; } = true;
+    public BackupParts Parts { get; set; } = BackupParts.All;
+    /// <summary>Sons à importer (identifiants dans l'archive). null = tous.</summary>
+    public IReadOnlyCollection<string>? SoundIds { get; set; }
     /// <summary>Vrai : les sons actuels sont remplacés. Faux : les sons importés s'ajoutent.</summary>
     public bool ReplaceSounds { get; set; }
-    public bool Settings { get; set; } = true;
+    /// <summary>Vrai si des réglages sont importés : Echobox doit redémarrer pour les appliquer.</summary>
+    public bool NeedsRestart => (Parts & BackupParts.Settings) != 0;
 }
 
 public sealed class ImportReport
@@ -38,7 +75,8 @@ public sealed class ImportReport
     public int AlreadyPresent { get; set; }
     public int HotkeysDropped { get; set; }
     public int DevicesNotFound { get; set; }
-    public bool SettingsImported { get; set; }
+    /// <summary>Parties réellement importées.</summary>
+    public BackupParts Imported { get; set; }
     public string? SafetyCopy { get; set; }
 }
 
@@ -58,12 +96,14 @@ public sealed class BackupContents : IDisposable
 }
 
 /// <summary>
-/// Export et import de tous les sons et réglages d'Echobox dans une seule archive .zip,
-/// pour passer d'un PC à un autre ou garder une copie de secours.
+/// Export et import des sons et réglages d'Echobox dans une archive .zip : tout (pour passer
+/// d'un PC à un autre, ou garder une copie de secours) ou seulement certains sons (pour les
+/// partager avec des amis).
 ///
 /// Contenu de l'archive :
-///   manifest.json   version, date, noms des périphériques audio
-///   config.json     réglages et liste des sons (même format que %APPDATA%\Echobox\config.json)
+///   manifest.json   version, date, parties présentes, noms des périphériques audio
+///   config.json     réglages et liste des sons (même format que %APPDATA%\Echobox\config.json ;
+///                   les parties non exportées gardent leurs valeurs par défaut)
 ///   sounds\…        fichiers audio
 ///   icons\…         icônes des sons
 /// </summary>
@@ -73,21 +113,60 @@ public static class Backup
 
     public static string DefaultFileName => $"Echobox-sauvegarde-{DateTime.Now:yyyy-MM-dd}.zip";
 
-    /// <summary>Écrit l'archive. Renvoie le nombre de sons exportés (ceux dont le fichier a disparu sont ignorés).</summary>
-    public static int Export(AppConfig config, string zipPath)
+    /// <summary>Nom proposé pour un export : sauvegarde (avec réglages), un son, ou un lot de sons.</summary>
+    public static string SuggestFileName(AppConfig config, ExportOptions options)
     {
-        var copy = Clone(config);
-        copy.Sounds = config.Sounds.Where(s => File.Exists(Path.Combine(ConfigStore.SoundsDir, SafeName(s.FileName))))
-                                   .Select(Clone).ToList();
+        if ((options.Parts & BackupParts.Settings) != 0) return DefaultFileName;
+        if (options.SoundIds is { Count: 1 } ids)
+        {
+            var one = config.Sounds.FirstOrDefault(s => ids.Contains(s.Id));
+            var invalid = Path.GetInvalidFileNameChars();
+            var name = new string((one?.Name ?? "").Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+            if (name.Length > 0) return $"Echobox-son-{name}.zip";
+        }
+        return $"Echobox-sons-{DateTime.Now:yyyy-MM-dd}.zip";
+    }
+
+    /// <summary>Écrit l'archive. Renvoie le nombre de sons exportés (ceux dont le fichier a disparu sont ignorés).</summary>
+    public static int Export(AppConfig config, string zipPath, ExportOptions? options = null)
+    {
+        options ??= new ExportOptions();
+        var parts = options.Parts;
+        if (!parts.HasFlag(BackupParts.Sounds)) parts &= ~BackupParts.SoundHotkeys;
+
+        // On part des valeurs par défaut : seules les parties choisies sont écrites
+        // (un pack de sons partagé ne contient ni tes périphériques ni tes réglages).
+        var copy = new AppConfig();
+        if (parts.HasFlag(BackupParts.Audio))
+        {
+            CopyAudio(config, copy);
+            copy.InputDeviceId = config.InputDeviceId;
+            copy.VirtualMicDeviceId = config.VirtualMicDeviceId;
+            copy.MonitorDeviceId = config.MonitorDeviceId;
+        }
+        if (parts.HasFlag(BackupParts.Shortcuts)) CopyShortcuts(config, copy);
+        if (parts.HasFlag(BackupParts.Appearance)) CopyAppearance(config, copy);
+
+        copy.Sounds = !parts.HasFlag(BackupParts.Sounds) ? new() : config.Sounds
+            .Where(s => options.SoundIds == null || options.SoundIds.Contains(s.Id))
+            .Where(s => File.Exists(Path.Combine(ConfigStore.SoundsDir, SafeName(s.FileName))))
+            .Select(Clone).ToList();
+        if (!parts.HasFlag(BackupParts.SoundHotkeys))
+            foreach (var s in copy.Sounds) s.Hotkey = null;
+
         var manifest = new BackupManifest
         {
+            Parts = parts,
             AppVersion = Updater.CurrentVersion.ToString(3),
             CreatedAt = DateTime.Now,
-            SoundCount = copy.Sounds.Count,
-            InputDeviceName = DeviceName(DataFlow.Capture, config.InputDeviceId),
-            VirtualMicDeviceName = DeviceName(DataFlow.Render, config.VirtualMicDeviceId),
-            MonitorDeviceName = DeviceName(DataFlow.Render, config.MonitorDeviceId)
+            SoundCount = copy.Sounds.Count
         };
+        if (parts.HasFlag(BackupParts.Audio))
+        {
+            manifest.InputDeviceName = DeviceName(DataFlow.Capture, config.InputDeviceId);
+            manifest.VirtualMicDeviceName = DeviceName(DataFlow.Render, config.VirtualMicDeviceId);
+            manifest.MonitorDeviceName = DeviceName(DataFlow.Render, config.MonitorDeviceId);
+        }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(zipPath))!);
         var tmp = zipPath + ".tmp";
@@ -163,56 +242,56 @@ public static class Backup
 
     /// <summary>
     /// Fusionne la sauvegarde avec la configuration actuelle, copie les fichiers et enregistre.
+    /// Seules les parties choisies (et présentes dans l'archive) sont reprises.
     /// Une copie de secours de l'état actuel est faite avant toute modification.
-    /// Renvoie la nouvelle configuration (l'appli doit redémarrer pour l'utiliser).
+    /// Renvoie la nouvelle configuration (si des réglages sont importés, l'appli doit redémarrer).
     /// </summary>
     public static (AppConfig config, ImportReport report) Import(AppConfig current, BackupContents backup, ImportOptions options)
     {
         var report = new ImportReport();
+        var parts = options.Parts & backup.Manifest.Contents;
+        if (!parts.HasFlag(BackupParts.Sounds)) parts &= ~BackupParts.SoundHotkeys;
+        report.Imported = parts;
 
         Directory.CreateDirectory(SafetyDir);
         var safety = Path.Combine(SafetyDir, $"avant-import-{DateTime.Now:yyyy-MM-dd-HHmmss}.zip");
         Export(current, safety);
         report.SafetyCopy = safety;
 
-        AppConfig result;
-        if (options.Settings)
+        var src = backup.Config;
+        var result = Clone(current);
+        if (parts.HasFlag(BackupParts.Audio))
         {
-            result = Clone(backup.Config);
-            // Propres à ce PC : on garde les valeurs actuelles.
-            result.DevicesInitialized = current.DevicesInitialized;
-            result.TrayHintShown = current.TrayHintShown;
-            result.InputDeviceId = MatchDevice(DataFlow.Capture, backup.Config.InputDeviceId, backup.Manifest.InputDeviceName, current.InputDeviceId, report);
-            result.VirtualMicDeviceId = MatchDevice(DataFlow.Render, backup.Config.VirtualMicDeviceId, backup.Manifest.VirtualMicDeviceName, current.VirtualMicDeviceId, report);
-            result.MonitorDeviceId = MatchDevice(DataFlow.Render, backup.Config.MonitorDeviceId, backup.Manifest.MonitorDeviceName, current.MonitorDeviceId, report);
-            report.SettingsImported = true;
+            CopyAudio(src, result);
+            result.InputDeviceId = MatchDevice(DataFlow.Capture, src.InputDeviceId, backup.Manifest.InputDeviceName, current.InputDeviceId, report);
+            result.VirtualMicDeviceId = MatchDevice(DataFlow.Render, src.VirtualMicDeviceId, backup.Manifest.VirtualMicDeviceName, current.VirtualMicDeviceId, report);
+            result.MonitorDeviceId = MatchDevice(DataFlow.Render, src.MonitorDeviceId, backup.Manifest.MonitorDeviceName, current.MonitorDeviceId, report);
         }
-        else
-        {
-            result = Clone(current);
-        }
+        if (parts.HasFlag(BackupParts.Shortcuts)) CopyShortcuts(src, result);
+        if (parts.HasFlag(BackupParts.Appearance)) CopyAppearance(src, result);
 
-        result.Sounds = options.Sounds && options.ReplaceSounds ? new() : current.Sounds.Select(Clone).ToList();
-        if (options.Sounds)
+        var replace = parts.HasFlag(BackupParts.Sounds) && options.ReplaceSounds;
+        result.Sounds = replace ? new() : current.Sounds.Select(Clone).ToList();
+        if (parts.HasFlag(BackupParts.Sounds))
         {
-            foreach (var src in backup.Config.Sounds)
+            foreach (var s in src.Sounds.Where(s => options.SoundIds == null || options.SoundIds.Contains(s.Id)))
             {
-                if (result.Sounds.Any(s => s.Id == src.Id)) { report.AlreadyPresent++; continue; }
-                var item = Clone(src);
-                var ext = Path.GetExtension(SafeName(src.FileName)).ToLowerInvariant();
+                if (result.Sounds.Any(x => x.Id == s.Id)) { report.AlreadyPresent++; continue; }
+                var item = Clone(s);
+                var ext = Path.GetExtension(SafeName(s.FileName)).ToLowerInvariant();
                 item.FileName = item.Id + ext;
-                if (!options.ReplaceSounds && File.Exists(Path.Combine(ConfigStore.SoundsDir, item.FileName)))
+                if (!replace && File.Exists(Path.Combine(ConfigStore.SoundsDir, item.FileName)))
                 {
                     item.Id = Guid.NewGuid().ToString("N");
                     item.FileName = item.Id + ext;
                 }
-                File.Copy(Path.Combine(backup.SoundsDir, SafeName(src.FileName)),
+                File.Copy(Path.Combine(backup.SoundsDir, SafeName(s.FileName)),
                           Path.Combine(ConfigStore.SoundsDir, item.FileName), true);
 
                 item.IconFileName = null;
-                if (src.IconFileName != null)
+                if (s.IconFileName != null)
                 {
-                    var icon = Path.Combine(backup.IconsDir, SafeName(src.IconFileName));
+                    var icon = Path.Combine(backup.IconsDir, SafeName(s.IconFileName));
                     if (File.Exists(icon))
                     {
                         item.IconFileName = item.Id + Path.GetExtension(icon).ToLowerInvariant();
@@ -220,9 +299,9 @@ public static class Backup
                     }
                 }
 
+                if (!parts.HasFlag(BackupParts.SoundHotkeys)) item.Hotkey = null;
                 // Un raccourci déjà pris par un autre son (ou par « Tout arrêter », ou un effet de voix) n'est pas repris.
-                if (item.Hotkey != null && (result.Sounds.Any(s => item.Hotkey.SameAs(s.Hotkey)) || item.Hotkey.SameAs(result.StopAllHotkey) ||
-                                            result.VoiceEffectHotkeys.Values.Any(h => item.Hotkey.SameAs(h))))
+                if (item.Hotkey != null && IsTaken(result, item.Hotkey))
                 {
                     item.Hotkey = null;
                     report.HotkeysDropped++;
@@ -232,12 +311,69 @@ public static class Backup
             }
         }
 
-        ConfigStore.Save(result);
-        // L'instance en cours ne doit plus réécrire l'ancienne configuration avant de redémarrer.
-        ConfigStore.Frozen = true;
+        // Raccourcis globaux importés déjà utilisés par un de tes sons gardés : le son garde le sien.
+        if (parts.HasFlag(BackupParts.Shortcuts))
+        {
+            bool UsedBySound(HotkeyDef h) => result.Sounds.Any(s => h.SameAs(s.Hotkey));
+            if (result.StopAllHotkey != null && UsedBySound(result.StopAllHotkey))
+            {
+                result.StopAllHotkey = null;
+                report.HotkeysDropped++;
+            }
+            foreach (var key in result.VoiceEffectHotkeys.Where(kv => UsedBySound(kv.Value)).Select(kv => kv.Key).ToList())
+            {
+                result.VoiceEffectHotkeys.Remove(key);
+                report.HotkeysDropped++;
+            }
+        }
 
-        if (options.Sounds && options.ReplaceSounds) DeleteUnreferencedFiles(result);
+        ConfigStore.Save(result);
+        if (replace) DeleteUnreferencedFiles(result);
         return (result, report);
+    }
+
+    private static bool IsTaken(AppConfig config, HotkeyDef hotkey) =>
+        config.Sounds.Any(s => hotkey.SameAs(s.Hotkey)) || hotkey.SameAs(config.StopAllHotkey) ||
+        config.VoiceEffectHotkeys.Values.Any(h => hotkey.SameAs(h));
+
+    // ---------- Parties de la configuration ----------
+
+    /// <summary>Volumes, voix et mixage, effets de voix (intensités), normalisation. Sans les périphériques.</summary>
+    private static void CopyAudio(AppConfig from, AppConfig to)
+    {
+        to.MicVolume = from.MicVolume;
+        to.SoundsToMicVolume = from.SoundsToMicVolume;
+        to.MonitorVolume = from.MonitorVolume;
+        to.NoiseSuppression = from.NoiseSuppression;
+        to.NoiseReductionLevel = from.NoiseReductionLevel;
+        to.NoiseGate = from.NoiseGate;
+        to.NoiseGateThresholdDb = from.NoiseGateThresholdDb;
+        to.Ducking = from.Ducking;
+        to.DuckingDb = from.DuckingDb;
+        to.Limiter = from.Limiter;
+        to.VoiceEffectAmounts = new Dictionary<string, float>(from.VoiceEffectAmounts ?? new());
+        to.VoiceMonitorMode = from.VoiceMonitorMode;
+        to.VoiceMonitorVolume = from.VoiceMonitorVolume;
+        to.VoiceEffectCue = from.VoiceEffectCue;
+        to.LoudnessTarget = from.LoudnessTarget;
+    }
+
+    /// <summary>Raccourcis globaux hors sons : « Tout arrêter » et effets de voix.</summary>
+    private static void CopyShortcuts(AppConfig from, AppConfig to)
+    {
+        to.StopAllHotkey = from.StopAllHotkey == null ? null : Clone(from.StopAllHotkey);
+        to.VoiceEffectHotkeys = (from.VoiceEffectHotkeys ?? new()).ToDictionary(kv => kv.Key, kv => Clone(kv.Value));
+    }
+
+    private static void CopyAppearance(AppConfig from, AppConfig to)
+    {
+        to.Theme = from.Theme;
+        to.Accent = from.Accent;
+        to.Layout = from.Layout;
+        to.AutoStart = from.AutoStart;
+        to.StartMinimized = from.StartMinimized;
+        to.CloseToTray = from.CloseToTray;
+        to.AutoUpdate = from.AutoUpdate;
     }
 
     /// <summary>Supprime les fichiers de sons et d'icônes qui ne servent plus (ils restent dans la copie de secours).</summary>

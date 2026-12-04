@@ -28,6 +28,7 @@
                         <MenuItem Header="Changer l'icône…" Click="SetIcon_Click"/>
                         <MenuItem Header="Retirer l'icône" Click="ClearIcon_Click"/>
                         <MenuItem Header="Renommer…" Click="Rename_Click"/>
+                        <MenuItem Header="Partager (exporter ce son)…" Click="ShareSound_Click"/>
                         <Separator/>
                         <MenuItem Header="Supprimer" Click="Delete_Click"/>
                     </ContextMenu>
@@ -71,6 +72,7 @@
                         <MenuItem Header="Changer l'icône…" Click="SetIcon_Click"/>
                         <MenuItem Header="Retirer l'icône" Click="ClearIcon_Click"/>
                         <MenuItem Header="Renommer…" Click="Rename_Click"/>
+                        <MenuItem Header="Partager (exporter ce son)…" Click="ShareSound_Click"/>
                         <Separator/>
                         <MenuItem Header="Supprimer" Click="Delete_Click"/>
                     </ContextMenu>
@@ -113,6 +115,7 @@
                         <MenuItem Header="Changer l'icône…" Click="SetIcon_Click"/>
                         <MenuItem Header="Retirer l'icône" Click="ClearIcon_Click"/>
                         <MenuItem Header="Renommer…" Click="Rename_Click"/>
+                        <MenuItem Header="Partager (exporter ce son)…" Click="ShareSound_Click"/>
                         <Separator/>
                         <MenuItem Header="Supprimer" Click="Delete_Click"/>
                     </ContextMenu>
@@ -597,7 +600,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource H2}" Text="Sauvegarde" Margin="0"/>
                             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                       Text="Exporte tes sons (icônes, raccourcis, volumes, rognages) et tous tes réglages dans un fichier .zip, puis importe-le sur un autre PC."/>
+                                       Text="Exporte tout (sons et réglages) pour passer sur un autre PC, ou seulement quelques sons pour les partager avec tes amis. Un fichier Echobox glissé sur la fenêtre s'importe aussi."/>
                             <TextBlock x:Name="BackupStatus" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </DockPanel>
