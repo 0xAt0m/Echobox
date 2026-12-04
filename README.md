@@ -98,19 +98,29 @@ Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué 
 - Clipo (piste « Micro ») reçoit ta voix avec son effet, comme Discord.
 - Pas encore d'autotune ni de vocodeur : prévus pour une version suivante.
 
-## Changer de PC : exporter et importer (v0.8)
+## Exporter, partager et importer (v0.11)
 
-**Réglages → Sauvegarde → Exporter…** crée un fichier `.zip` (par défaut `Echobox-sauvegarde-AAAA-MM-JJ.zip` dans Documents) qui contient :
+**Réglages → Sauvegarde → Exporter…** ouvre une fenêtre où tu choisis quoi mettre dans le fichier `.zip` :
 
-- tous tes sons, avec leurs icônes, raccourcis, volumes, rognages et mesures de volume perçu ;
-- tous tes réglages : volumes, voix et mixage (réduction de bruit, porte, baisse des sons, limiteur), cible de normalisation, apparence, démarrage, mises à jour, raccourci « Tout arrêter », et les noms de tes périphériques audio.
+- **Sons** : coche ceux que tu veux (boutons « Tous » / « Aucun »), avec leurs icônes, volumes et rognages, et en option leurs raccourcis clavier ;
+- **Audio et voix** : micro, casque et VB-Cable (par leur nom), volumes, réduction de bruit, porte, baisse des sons, limiteur, intensité des effets de voix, normalisation ;
+- **Raccourcis « Tout arrêter » et effets de voix** ;
+- **Apparence et démarrage** : thème, couleur, disposition, lancement avec Windows, mises à jour.
 
-Sur l'autre PC : installe Echobox, puis **Réglages → Sauvegarde → Importer…** et choisis le fichier. Tu peux prendre les sons, les réglages, ou les deux, et **ajouter** les sons à ceux déjà présents ou les **remplacer**.
+Deux boutons préremplissent les cas courants :
 
-- Les identifiants Windows des périphériques changent d'un PC à l'autre : Echobox retrouve ton micro, ton casque et VB-Cable **par leur nom**. Ceux qui n'existent pas sur le nouveau PC gardent le choix actuel (à vérifier dans Réglages).
-- En mode « ajouter », un son déjà présent (importé deux fois) n'est pas dupliqué, et un raccourci déjà pris sur ce PC n'est pas repris (à redéfinir).
-- Avant chaque import, Echobox enregistre une copie de secours de tes sons et réglages actuels dans `%APPDATA%\Echobox\sauvegardes`. Pour revenir en arrière, importe cette copie en mode « remplacer ».
-- Echobox redémarre toute seule pour appliquer l'import.
+- **« Tout, pour changer de PC »** : tous les sons et tous les réglages (`Echobox-sauvegarde-AAAA-MM-JJ.zip`) ;
+- **« Des sons, pour les partager »** : les sons cochés, sans raccourcis ni réglages (`Echobox-sons-AAAA-MM-JJ.zip`). Rien de personnel (périphériques, réglages) n'est mis dans le fichier.
+
+Pour partager un seul son : clic droit sur sa tuile → **Partager (exporter ce son)…**
+
+**Importer** : **Réglages → Sauvegarde → Importer…**, ou glisse le `.zip` sur la fenêtre d'Echobox. La fenêtre d'import montre ce que contient le fichier (pack de sons ou sauvegarde) et te laisse choisir les sons à prendre (cochés), s'il faut garder leurs raccourcis, les **ajouter** à tes sons ou les **remplacer**, et quels réglages reprendre.
+
+- Un import de sons seuls s'applique tout de suite. Si tu reprends des réglages, Echobox redémarre toute seule.
+- Les périphériques sont retrouvés **par leur nom** ; ceux absents du PC gardent le choix actuel.
+- Un son déjà présent (importé deux fois) n'est pas dupliqué. Un raccourci déjà utilisé sur ce PC n'est pas repris (à redéfinir), et tes sons gardent les leurs.
+- Avant chaque import, une copie de secours complète est enregistrée dans `%APPDATA%\Echobox\sauvegardes`. Pour revenir en arrière, importe-la en mode « remplacer ».
+- Les fichiers exportés par la v0.8 à la v0.10 s'importent toujours (ils contiennent tout).
 
 ## Utilisation
 
