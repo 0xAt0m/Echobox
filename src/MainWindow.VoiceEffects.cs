@@ -214,11 +214,11 @@ public partial class MainWindow
                 VoiceEffectKind.Deep or VoiceEffectKind.High or VoiceEffectKind.Monster =>
                     "Change la hauteur de ta voix. Ajoute environ 20 ms de latence, imperceptible dans Discord.",
                 VoiceEffectKind.Autotune =>
-                    "Chante ! Ta voix est recalée sur les notes de la tonalité choisie. À fond, le saut de note est instantané (effet robot) ; plus bas, plus naturel. Ajoute environ 30 ms de latence.",
+                    "Parle ou chante : ta voix est recalée en permanence sur les notes de la tonalité. En haut du curseur (défaut), le saut de note est instantané et la note reste plate : l'effet robot le plus fort. Plus bas, plus naturel. Gamme pentatonique ou majeure = effet plus marqué. Ajoute environ 35 ms de latence.",
                 VoiceEffectKind.Vocoder =>
                     "Un synthé chante la note de la gamme la plus proche de ta voix, avec tes mots. Articule bien. L'intensité ajoute un chœur (quinte et octave).",
                 VoiceEffectKind.Harmony =>
-                    "Marche surtout quand tu chantes ou parles en tenant les voyelles. Ajoute environ 30 ms de latence.",
+                    "Deux voix ajoutées à la tierce et à la quinte, surtout audibles sur les voyelles tenues. Ajoute environ 35 ms de latence.",
                 _ => "Réglé en direct : tes amis entendent le changement tout de suite."
             };
 
