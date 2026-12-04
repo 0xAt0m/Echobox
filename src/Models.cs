@@ -119,6 +119,10 @@ public sealed class AppConfig
     public float VoiceMonitorVolume { get; set; } = 0.8f;
     /// <summary>Bip dans le casque quand un raccourci active ou coupe un effet.</summary>
     public bool VoiceEffectCue { get; set; } = true;
+    /// <summary>Tonique de l'autotune et du vocodeur (0 = do … 11 = si).</summary>
+    public int ScaleKey { get; set; }
+    /// <summary>0 = chromatique, 1 = majeure, 2 = mineure, 3 = pentatonique. Voir Audio.MusicalScale.</summary>
+    public int Scale { get; set; } = 1;
 
     /// <summary>Volume perçu visé par « Normaliser » (LUFS).</summary>
     public int LoudnessTarget { get; set; } = -18;

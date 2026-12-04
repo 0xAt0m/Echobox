@@ -46,6 +46,13 @@ public sealed class MixSettings
     public void SetEffectAmount(VoiceEffectKind kind, float amount) =>
         Volatile.Write(ref _effectAmounts[(int)kind], Math.Clamp(amount, 0f, 1f));
 
+    private volatile int _scaleKey;
+    private volatile int _scale = (int)Audio.MusicalScale.Major;
+
+    /// <summary>Tonique de la gamme de l'autotune et du vocodeur (0 = do, 1 = do#… 11 = si).</summary>
+    public int ScaleKey { get => _scaleKey; set => _scaleKey = ((value % 12) + 12) % 12; }
+    public MusicalScale Scale { get => (MusicalScale)_scale; set => _scale = (int)value; }
+
     /// <summary>Quand renvoyer ta voix dans ton casque.</summary>
     public VoiceMonitorMode VoiceMonitorMode
     {

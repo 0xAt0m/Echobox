@@ -15,6 +15,11 @@ public enum VoiceEffectKind
     Echo,
     Reverb,
     Distortion,
+    // v0.12 : effets qui suivent la hauteur de ta voix.
+    Autotune,
+    Vocoder,
+    Harmony,
+    Chorus,
 }
 
 /// <summary>Description d'un effet pour l'interface (nom, icône, réglage).</summary>
@@ -47,7 +52,20 @@ public sealed record VoiceEffectInfo(
         new(VoiceEffectKind.Echo, "echo", "Écho", "Ta voix se répète, comme dans un canyon.", "\uE8EE", 0.5f, Pct),
         new(VoiceEffectKind.Reverb, "reverb", "Cathédrale", "Réverbération d'une grande salle.", "\uE80F", 0.5f, Pct),
         new(VoiceEffectKind.Distortion, "distortion", "Distorsion", "Voix saturée, façon mégaphone poussé à fond.", "\uE945", 0.5f, Pct),
+        new(VoiceEffectKind.Autotune, "autotune", "Autotune", "Ta voix est recalée sur les notes de la gamme choisie.", "\uEC4F", 0.85f, AutotuneText),
+        new(VoiceEffectKind.Vocoder, "vocoder", "Vocodeur", "Voix de synthétiseur qui chante ta mélodie, façon robot musical.", "\uE8D6", 0.4f,
+            a => a < 0.05f ? "une seule voix" : $"chœur {a:P0}"),
+        new(VoiceEffectKind.Harmony, "harmony", "Harmonie", "Deux voix ajoutées à la tierce et à la quinte : un chœur à trois.", "\uE716", 0.6f, Pct),
+        new(VoiceEffectKind.Chorus, "chorus", "Chorus", "Voix doublée et épaissie, comme plusieurs personnes en même temps.", "\uE8B1", 0.5f, Pct),
     };
+
+    /// <summary>Vitesse de correction de l'autotune : 100 % = instantanée (l'effet « robot » des chanteurs).</summary>
+    public static float AutotuneRetuneMs(float a) => (1f - a) * 250f;
+    private static string AutotuneText(float a) =>
+        a >= 0.95f ? "correction instantanée" : $"correction en {AutotuneRetuneMs(a):0} ms";
+
+    /// <summary>Effets dont les réglages incluent la tonalité et la gamme.</summary>
+    public static bool UsesScale(VoiceEffectKind k) => k is VoiceEffectKind.Autotune or VoiceEffectKind.Vocoder;
 
     public static VoiceEffectInfo Of(VoiceEffectKind kind) => All.First(e => e.Kind == kind);
     public static VoiceEffectInfo? ById(string? id) => All.FirstOrDefault(e => e.Id == id);
@@ -77,7 +95,8 @@ internal interface IVoiceEffect
 /// recevoir ta voix pendant le fondu, puis s'arrête : il ne coûte plus rien.
 ///
 /// Latence ajoutée : 0 pour la voix normale et les filtres (radio, téléphone, robot, écho,
-/// réverbération, distorsion), environ 20 ms pour les changements de hauteur (grave, aiguë, monstre).
+/// réverbération, distorsion, chorus, vocodeur), environ 20 ms pour les changements de hauteur
+/// (grave, aiguë, monstre), environ 27 ms pour l'autotune et l'harmonie (PSOLA).
 /// </summary>
 public sealed class VoiceEffectsProcessor : ISampleProvider
 {
@@ -111,6 +130,10 @@ public sealed class VoiceEffectsProcessor : ISampleProvider
         _effects[(int)VoiceEffectKind.Echo] = new EchoEffect();
         _effects[(int)VoiceEffectKind.Reverb] = new ReverbEffect();
         _effects[(int)VoiceEffectKind.Distortion] = new DistortionEffect();
+        _effects[(int)VoiceEffectKind.Autotune] = new AutotuneEffect(settings);
+        _effects[(int)VoiceEffectKind.Vocoder] = new VocoderEffect(settings);
+        _effects[(int)VoiceEffectKind.Harmony] = new HarmonyEffect();
+        _effects[(int)VoiceEffectKind.Chorus] = new ChorusEffect();
     }
 
     public WaveFormat WaveFormat { get; }
