@@ -179,6 +179,16 @@
                             <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#3BA55D" VerticalAlignment="Center"/>
                             <TextBlock x:Name="StatusShort" Text="Actif" Margin="8,0,0,0" FontWeight="SemiBold"/>
                         </StackPanel>
+                        <Border x:Name="VoiceEffectBadge" Background="{DynamicResource Accent}" CornerRadius="6"
+                                Padding="8,4" Margin="0,0,0,10" Visibility="Collapsed" Cursor="Hand"
+                                MouseLeftButtonUp="VoiceEffectBadge_Click" ToolTip="Clic : revenir à ta voix normale">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" FontSize="11"
+                                           Foreground="{DynamicResource AccentFg}" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="VoiceEffectBadgeText" Foreground="{DynamicResource AccentFg}"
+                                           FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Border>
                         <DockPanel>
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" FontSize="12"
                                        Foreground="{DynamicResource Muted}" Width="18"/>
@@ -199,6 +209,12 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE8D6;" FontSize="15" Width="26"/>
                             <TextBlock Text="Sons" FontSize="14"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavVoice" Style="{StaticResource NavButton}" Checked="Nav_Checked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" FontSize="15" Width="26"/>
+                            <TextBlock Text="Effets de voix" FontSize="14"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" Checked="Nav_Checked">
@@ -312,6 +328,56 @@
                 </Grid>
             </Border>
         </Grid>
+
+        <!-- ================= Page Effets de voix ================= -->
+        <ScrollViewer x:Name="VoicePage" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="28,22,28,18" MaxWidth="900" HorizontalAlignment="Left">
+                <TextBlock Style="{StaticResource H1}" Text="Effets de voix"/>
+                <TextBlock x:Name="VoiceSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,16"
+                           Text="Un effet à la fois, appliqué à ta voix envoyée à Discord. Les sons ne sont pas modifiés. Clic : activer ou couper · Clic droit : raccourci clavier."/>
+                <WrapPanel x:Name="EffectTiles" Margin="-5,0,-5,10"/>
+
+                <!-- Réglage de l'effet sélectionné -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="EffectAmountTitle" Style="{StaticResource H2}" Text="Intensité"/>
+                        <DockPanel x:Name="EffectAmountPanel">
+                            <TextBlock x:Name="EffectAmountLabel" Width="150" VerticalAlignment="Center"/>
+                            <Slider x:Name="EffectAmountSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.05" VerticalAlignment="Center"
+                                    ValueChanged="EffectAmount_Changed"/>
+                        </DockPanel>
+                        <TextBlock x:Name="EffectAmountHint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Retour dans le casque -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource H2}" Text="M'entendre dans le casque"/>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                   Text="Ta voix, avec son effet, est renvoyée dans ton casque pour que tu entendes ce que tes amis entendent. Elle arrive avec un léger retard (environ un dixième de seconde) : c'est normal, et c'est pour ça qu'elle est coupée par défaut quand aucun effet n'est actif."/>
+                        <DockPanel>
+                            <TextBlock Text="Quand" Width="150" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="VoiceMonitorCombo" MaxWidth="360" HorizontalAlignment="Left"
+                                      SelectionChanged="VoiceMonitor_Changed"/>
+                        </DockPanel>
+                        <DockPanel x:Name="VoiceMonitorVolPanel" Margin="0,12,0,0">
+                            <TextBlock x:Name="VoiceMonitorVolLabel" Width="150" VerticalAlignment="Center"/>
+                            <Slider x:Name="VoiceMonitorVolSlider" Minimum="0" Maximum="1.5" VerticalAlignment="Center"
+                                    ValueChanged="VoiceMonitorVol_Changed"/>
+                        </DockPanel>
+                        <CheckBox x:Name="EffectCueCheck" Style="{StaticResource ToggleSwitch}" Click="EffectCue_Changed" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Bip de confirmation"/>
+                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                           Text="Quand un raccourci active (bip montant) ou coupe (bip descendant) un effet, un petit bip dans ton casque te le confirme, même en jeu. Tes amis ne l'entendent pas."/>
+                            </StackPanel>
+                        </CheckBox>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
 
         <!-- ================= Page Paramètres ================= -->
         <ScrollViewer x:Name="SettingsPage" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

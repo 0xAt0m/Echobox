@@ -150,6 +150,14 @@ public sealed class Biquad
         return new Biquad((1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
     }
 
+    public static Biquad LowPass(double rate, double f0, double q)
+    {
+        var w = 2 * Math.PI * f0 / rate;
+        var cos = Math.Cos(w);
+        var alpha = Math.Sin(w) / (2 * q);
+        return new Biquad((1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
+    }
+
     public static Biquad HighShelf(double rate, double f0, double gainDb, double q)
     {
         var a = Math.Pow(10, gainDb / 40);

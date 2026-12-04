@@ -14,7 +14,7 @@
     <Product>Echobox</Product>
     <!-- Permet de compiler depuis une machine non Windows (vérification). -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.9.1</Version>
+    <Version>0.10.1</Version>
   </PropertyGroup>
 
   <ItemGroup>

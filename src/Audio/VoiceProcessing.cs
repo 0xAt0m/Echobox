@@ -32,6 +32,26 @@ public sealed class MixSettings
     public float DuckingDb { get => _duckingDb; set => _duckingDb = value; }
     /// <summary>Limiteur sur le micro virtuel : rien ne dépasse −1 dBFS.</summary>
     public bool Limiter { get => _limiter; set => _limiter = value; }
+
+    private volatile int _voiceEffect;
+    private volatile int _voiceMonitorMode = (int)Audio.VoiceMonitorMode.WithEffect;
+    private readonly float[] _effectAmounts = VoiceEffectInfo.All
+        .OrderBy(e => (int)e.Kind).Select(e => e.DefaultAmount).ToArray();
+
+    /// <summary>Effet de voix actif (un seul à la fois).</summary>
+    public VoiceEffectKind VoiceEffect { get => (VoiceEffectKind)_voiceEffect; set => _voiceEffect = (int)value; }
+
+    /// <summary>Intensité (0..1) d'un effet, lue par le fil audio à chaque bloc.</summary>
+    public float EffectAmount(VoiceEffectKind kind) => Volatile.Read(ref _effectAmounts[(int)kind]);
+    public void SetEffectAmount(VoiceEffectKind kind, float amount) =>
+        Volatile.Write(ref _effectAmounts[(int)kind], Math.Clamp(amount, 0f, 1f));
+
+    /// <summary>Quand renvoyer ta voix dans ton casque.</summary>
+    public VoiceMonitorMode VoiceMonitorMode
+    {
+        get => (VoiceMonitorMode)_voiceMonitorMode;
+        set => _voiceMonitorMode = (int)value;
+    }
 }
 
 /// <summary>Intensité de la réduction de bruit de la voix.</summary>
