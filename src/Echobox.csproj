@@ -23,6 +23,12 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
+  <!-- Version de test (installeur joint aux pull requests) : -p:EchoboxTestBuild=PR-12.
+       Elle n'est jamais remplacée automatiquement par la dernière release. -->
+  <ItemGroup Condition="'$(EchoboxTestBuild)' != ''">
+    <AssemblyMetadata Include="EchoboxTestBuild" Value="$(EchoboxTestBuild)" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>

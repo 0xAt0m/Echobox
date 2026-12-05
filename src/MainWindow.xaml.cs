@@ -143,9 +143,11 @@ public partial class MainWindow : Window
         StartMinimizedCheck.IsChecked = _config.StartMinimized;
         CloseToTrayCheck.IsChecked = _config.CloseToTray;
         AutoUpdateCheck.IsChecked = _config.AutoUpdate;
-        UpdateStatusText.Text = $"Version installée : {Updater.CurrentVersion}. Les nouvelles versions sont publiées sur github.com/{Updater.Repository}.";
+        UpdateStatusText.Text = Updater.TestBuild == null
+            ? $"Version installée : {Updater.CurrentVersion}. Les nouvelles versions sont publiées sur github.com/{Updater.Repository}."
+            : $"Version de test installée : {Updater.DisplayVersion}. Les mises à jour sont seulement proposées, jamais installées d'office.";
         AutoStart.Set(_config.AutoStart); // met aussi à jour le chemin si l'appli a été réinstallée ailleurs
-        VersionText.Text = $"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)} · sons et réglages dans {ConfigStore.DataDir}";
+        VersionText.Text = $"Version {Updater.DisplayVersion} · sons et réglages dans {ConfigStore.DataDir}";
 
         _loading = false;
         RestartEngine();
@@ -859,13 +861,14 @@ public partial class MainWindow : Window
             var info = await Updater.CheckAsync();
             if (info == null)
             {
-                UpdateStatusText.Text = $"Version {Updater.CurrentVersion} : tu as la dernière version (vérifié à {DateTime.Now:HH:mm}).";
+                UpdateStatusText.Text = $"Version {Updater.DisplayVersion} : tu as la dernière version (vérifié à {DateTime.Now:HH:mm}).";
                 if (manual) ShowInfo("Echobox est à jour.");
                 return;
             }
             _pendingUpdate = info;
-            UpdateStatusText.Text = $"Version {info.Version} disponible (tu as la {Updater.CurrentVersion}).";
-            if (_config.AutoUpdate && !manual)
+            UpdateStatusText.Text = $"Version {info.Version} disponible (tu as la {Updater.DisplayVersion}).";
+            // Version de test d'une pull request : on propose la mise à jour sans l'installer d'office.
+            if (_config.AutoUpdate && !manual && Updater.TestBuild == null)
             {
                 await InstallUpdateAsync(info);
                 return;

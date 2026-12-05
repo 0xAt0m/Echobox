@@ -28,6 +28,19 @@ public static class Updater
     public static Version CurrentVersion =>
         typeof(Updater).Assembly.GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
 
+    /// <summary>
+    /// Nom de la version de test (« PR-12 ») si cet exe vient de l'installeur joint à une pull request,
+    /// sinon null. Une version de test n'est jamais remplacée automatiquement : la mise à jour est
+    /// seulement proposée, pour pouvoir tester tranquillement.
+    /// </summary>
+    public static string? TestBuild { get; } = typeof(Updater).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .OfType<System.Reflection.AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == "EchoboxTestBuild")?.Value is { Length: > 0 } t ? t : null;
+
+    /// <summary>Version affichée : « 0.13.1 » ou « 0.13.1 (test PR-12) ».</summary>
+    public static string DisplayVersion => TestBuild == null ? CurrentVersion.ToString() : $"{CurrentVersion} (test {TestBuild})";
+
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
