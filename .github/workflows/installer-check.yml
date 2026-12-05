@@ -1,5 +1,6 @@
 # Vérifie sur chaque pull request que l'installeur Windows (Echobox-Setup.exe) se construit.
 # Rien n'est publié : l'installeur est seulement joint au run comme artefact, pour un essai.
+# Cette version de test n'est jamais remplacée automatiquement par la dernière release.
 name: Installeur (vérification)
 
 on:
@@ -17,7 +18,9 @@ jobs:
       - name: Compiler
         shell: pwsh
         run: |
-          dotnet publish src -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+          # Version de test : la mise à jour automatique ne la remplace pas (elle propose seulement la release).
+          $tag = if ('${{ github.event.pull_request.number }}') { 'PR-${{ github.event.pull_request.number }}' } else { 'test' }
+          dotnet publish src -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true "-p:EchoboxTestBuild=$tag" -o publish
           # rnnoise.dll est compilée par le workflow de release ; un fichier vide suffit pour tester l'installeur.
           New-Item -ItemType File publish\rnnoise.dll -Force | Out-Null
       - name: Construire l'installeur

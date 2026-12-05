@@ -14,13 +14,19 @@
     <Product>Echobox</Product>
     <!-- Permet de compiler depuis une machine non Windows (vérification). -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.13.0</Version>
+    <Version>0.13.1</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- WPF et WinForms définissent des types de même nom : pas d'usings implicites WinForms. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <!-- Version de test (installeur joint aux pull requests) : -p:EchoboxTestBuild=PR-12.
+       Elle n'est jamais remplacée automatiquement par la dernière release. -->
+  <ItemGroup Condition="'$(EchoboxTestBuild)' != ''">
+    <AssemblyMetadata Include="EchoboxTestBuild" Value="$(EchoboxTestBuild)" />
   </ItemGroup>
 
   <ItemGroup>
