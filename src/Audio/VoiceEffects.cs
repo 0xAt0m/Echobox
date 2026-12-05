@@ -52,17 +52,20 @@ public sealed record VoiceEffectInfo(
         new(VoiceEffectKind.Echo, "echo", "Écho", "Ta voix se répète, comme dans un canyon.", "\uE8EE", 0.5f, Pct),
         new(VoiceEffectKind.Reverb, "reverb", "Cathédrale", "Réverbération d'une grande salle.", "\uE80F", 0.5f, Pct),
         new(VoiceEffectKind.Distortion, "distortion", "Distorsion", "Voix saturée, façon mégaphone poussé à fond.", "\uE945", 0.5f, Pct),
-        new(VoiceEffectKind.Autotune, "autotune", "Autotune", "Ta voix est recalée sur les notes de la gamme choisie.", "\uEC4F", 0.85f, AutotuneText),
+        new(VoiceEffectKind.Autotune, "autotune", "Autotune", "Ta voix est recalée en permanence sur les notes de la gamme, même quand tu parles.", "\uEC4F", 1f, AutotuneText),
         new(VoiceEffectKind.Vocoder, "vocoder", "Vocodeur", "Voix de synthétiseur qui chante ta mélodie, façon robot musical.", "\uE8D6", 0.4f,
             a => a < 0.05f ? "une seule voix" : $"chœur {a:P0}"),
         new(VoiceEffectKind.Harmony, "harmony", "Harmonie", "Deux voix ajoutées à la tierce et à la quinte : un chœur à trois.", "\uE716", 0.6f, Pct),
-        new(VoiceEffectKind.Chorus, "chorus", "Chorus", "Voix doublée et épaissie, comme plusieurs personnes en même temps.", "\uE8B1", 0.5f, Pct),
+        new(VoiceEffectKind.Chorus, "chorus", "Foule", "Plusieurs voix en même temps, légèrement décalées (effet « chorus ») : comme si vous étiez plusieurs à parler.", "\uE8B1", 0.5f, Pct),
     };
 
-    /// <summary>Vitesse de correction de l'autotune : 100 % = instantanée (l'effet « robot » des chanteurs).</summary>
-    public static float AutotuneRetuneMs(float a) => (1f - a) * 250f;
+    /// <summary>
+    /// Vitesse de correction de l'autotune. Les 20 % du haut du curseur sont instantanés : la note saute
+    /// d'un coup et reste parfaitement plate (l'effet « robot » des chanteurs), le plus fort possible.
+    /// </summary>
+    public static float AutotuneRetuneMs(float a) => a >= 0.8f ? 0f : (0.8f - a) * 250f;
     private static string AutotuneText(float a) =>
-        a >= 0.95f ? "correction instantanée" : $"correction en {AutotuneRetuneMs(a):0} ms";
+        a >= 0.8f ? "maximale (instantanée)" : $"correction en {AutotuneRetuneMs(a):0} ms";
 
     /// <summary>Effets dont les réglages incluent la tonalité et la gamme.</summary>
     public static bool UsesScale(VoiceEffectKind k) => k is VoiceEffectKind.Autotune or VoiceEffectKind.Vocoder;

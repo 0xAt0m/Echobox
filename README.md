@@ -1,4 +1,4 @@
-# Echobox (v0.12)
+# Echobox (v0.13)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -88,10 +88,10 @@ Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué 
 | Écho | répétitions toutes les 280 ms | nombre et volume des répétitions |
 | Cathédrale | réverbération de grande salle (Freeverb) | taille et volume de la salle |
 | Distorsion | voix saturée | gain |
-| Autotune (v0.12) | ta voix est recalée sur les notes de la tonalité choisie (détection YIN + PSOLA, formants gardés) | vitesse de correction : à fond, saut instantané façon « robot » |
-| Vocodeur (v0.12) | synthé à 20 bandes qui chante la note de la gamme la plus proche de ta voix, avec tes mots | chœur (quinte et octave en dessous) |
+| Autotune (v0.13) | ta voix est recalée **en permanence**, même quand tu parles, sur les notes de la tonalité choisie : chaque grain de voix est reposé exactement à la période de la note visée (PSOLA, formants gardés) | vitesse de correction : les 20 % du haut = instantanée, note plate, effet « robot » maximal (défaut) |
+| Vocodeur (v0.13) | synthé à 20 bandes qui chante, une octave au-dessus de ta voix, la note de la gamme la plus proche, avec tes mots | chœur (quinte et octave au-dessus) |
 | Harmonie (v0.12) | ta voix + tierce et quinte au-dessus : chœur à trois voix | volume des deux voix ajoutées |
-| Chorus (v0.12) | voix doublée et épaissie (trois copies légèrement décalées) | profondeur |
+| Foule (chorus) | plusieurs voix en même temps : trois copies légèrement décalées et désaccordées | profondeur |
 
 - **Clic** sur un effet : il s'active ; re-clic : retour à ta voix normale. Le changement se fait par fondu de 30 ms (pas de clic audible).
 - **Clic droit** : raccourci clavier global. Le raccourci fonctionne en bascule (activer / couper), y compris en jeu. « Voix normale » peut aussi avoir son raccourci pour tout couper. Un bip dans ton casque confirme (montant = activé, descendant = coupé) ; tes amis ne l'entendent pas.
@@ -101,7 +101,8 @@ Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué 
 - Latence ajoutée vers Discord : aucune pour les filtres, ≈ 20 ms pour les changements de hauteur.
 - Clipo (piste « Micro ») reçoit ta voix avec son effet, comme Discord.
 - **Tonalité et gamme** (autotune et vocodeur) : tonique de Do à Si, gamme majeure (défaut), mineure, pentatonique ou chromatique. Avec « chromatique », l'autotune recale sur n'importe quel demi-ton : c'est le réglage le plus discret.
-- Latence de l'autotune et de l'harmonie : ≈ 30 ms (analyse de la hauteur + deux périodes de voix).
+- Latence de l'autotune et de l'harmonie : ≈ 35 ms (analyse de la hauteur + deux périodes et demie de voix).
+- v0.13 : la détection de hauteur est réglée pour la voix parlée (seuil tolérant, garde contre les erreurs d'octave, maintien de 80 ms dans les trous) ; en v0.12 elle ne reconnaissait qu'un tiers de la voix parlée, d'où un autotune presque inaudible.
 
 ## Exporter, partager et importer (v0.11)
 
