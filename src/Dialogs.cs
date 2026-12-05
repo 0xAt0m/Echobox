@@ -19,8 +19,8 @@ public sealed class HotkeyCaptureWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Icon = AppIcon.Image;
-        Background = (Brush)Application.Current.Resources["Bg"];
-        Foreground = (Brush)Application.Current.Resources["Fg"];
+        SetResourceReference(BackgroundProperty, "Bg");
+        SetResourceReference(ForegroundProperty, "Fg");
 
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock
@@ -87,8 +87,8 @@ public sealed class TextPromptWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Icon = AppIcon.Image;
-        Background = (Brush)Application.Current.Resources["Bg"];
-        Foreground = (Brush)Application.Current.Resources["Fg"];
+        SetResourceReference(BackgroundProperty, "Bg");
+        SetResourceReference(ForegroundProperty, "Fg");
 
         var panel = new StackPanel { Margin = new Thickness(16) };
         _box = new TextBox { Text = initial, FontSize = 14, Padding = new Thickness(4) };
@@ -183,8 +183,8 @@ public abstract class BackupWindowBase : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Icon = AppIcon.Image;
-        Background = (Brush)Application.Current.Resources["Bg"];
-        Foreground = (Brush)Application.Current.Resources["Fg"];
+        SetResourceReference(BackgroundProperty, "Bg");
+        SetResourceReference(ForegroundProperty, "Fg");
         Content = new ScrollViewer { Content = Panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 760 };
     }
 
