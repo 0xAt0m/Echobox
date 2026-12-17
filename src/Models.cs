@@ -81,9 +81,35 @@ public sealed class AppConfig
     public string? MonitorDeviceId { get; set; }
     public bool DevicesInitialized { get; set; }
 
+    // Mixeur (v0.14). MicVolume est le gain d'entrée du micro, commun à toutes les destinations ;
+    // avant la v0.14 c'était le volume de la voix vers Discord ET vers Clipo (voir NormalizeMixer).
     public float MicVolume { get; set; } = 1.0f;
+    /// <summary>Envoi Discord des sons (nom historique gardé pour les anciennes configurations).</summary>
     public float SoundsToMicVolume { get; set; } = 0.8f;
+    /// <summary>Sons dans le casque.</summary>
     public float MonitorVolume { get; set; } = 0.6f;
+    /// <summary>Envoi Discord de ta voix. null = configuration d'avant le mixeur, à convertir.</summary>
+    public float? DiscordVoiceVolume { get; set; }
+    /// <summary>Envoi Clipo de ta voix (piste Micro).</summary>
+    public float? ClipoVoiceVolume { get; set; }
+    /// <summary>Envoi Clipo des sons (piste Soundboard).</summary>
+    public float? ClipoSoundsVolume { get; set; }
+
+    /// <summary>
+    /// Convertit une configuration d'avant le mixeur sans rien changer à ce que Discord entend :
+    /// l'ancien volume « Ma voix » devient l'envoi Discord, l'entrée micro repart à 100 %,
+    /// et Clipo reçoit ta voix à 100 % (au lieu du volume monté pour Discord) et les sons comme avant.
+    /// </summary>
+    public void NormalizeMixer()
+    {
+        if (DiscordVoiceVolume == null)
+        {
+            DiscordVoiceVolume = MicVolume;
+            MicVolume = 1.0f;
+        }
+        ClipoVoiceVolume ??= 1.0f;
+        ClipoSoundsVolume ??= SoundsToMicVolume;
+    }
 
     public HotkeyDef? StopAllHotkey { get; set; }
 
@@ -192,14 +218,20 @@ public static class ConfigStore
         try
         {
             if (File.Exists(ConfigPath))
-                return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), Options) ?? new AppConfig();
+            {
+                var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), Options) ?? new AppConfig();
+                config.NormalizeMixer();
+                return config;
+            }
         }
         catch
         {
             // Fichier corrompu : on garde une copie et on repart de zéro.
             try { File.Copy(ConfigPath, ConfigPath + ".bak", true); } catch { }
         }
-        return new AppConfig();
+        var fresh = new AppConfig();
+        fresh.NormalizeMixer();
+        return fresh;
     }
 
     /// <summary>Vrai après un import : l'instance en cours redémarre et ne doit plus rien écrire.</summary>

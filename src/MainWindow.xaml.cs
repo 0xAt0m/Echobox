@@ -132,12 +132,9 @@ public partial class MainWindow : Window
         ApplyLayout();
 
         FillDeviceLists();
-        MicVolSlider.Value = _config.MicVolume;
-        SndVolSlider.Value = _config.SoundsToMicVolume;
-        MonVolSlider.Value = _config.MonitorVolume;
-        UpdateVolumeLabels();
         InitMixControls();
         InitVoiceEffects();
+        InitMixer();
 
         AutoStartCheck.IsChecked = _config.AutoStart;
         StartMinimizedCheck.IsChecked = _config.StartMinimized;
@@ -234,6 +231,7 @@ public partial class MainWindow : Window
         SoundsPage.Visibility = sender == NavSounds ? Visibility.Visible : Visibility.Collapsed;
         VoicePage.Visibility = sender == NavVoice ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = sender == NavSettings ? Visibility.Visible : Visibility.Collapsed;
+        if (MixerPage != null) MixerPage.Visibility = sender == NavMixer ? Visibility.Visible : Visibility.Collapsed;
         if (sender == NavVoice) UpdateVoiceEffectUi();
     }
 
@@ -314,8 +312,8 @@ public partial class MainWindow : Window
 
     private void RestartEngine()
     {
-        _engine.Start(_config.InputDeviceId, _config.VirtualMicDeviceId, _config.MonitorDeviceId,
-                      _config.MicVolume, _config.SoundsToMicVolume, _config.MonitorVolume);
+        ApplyMixerLevels();
+        _engine.Start(_config.InputDeviceId, _config.VirtualMicDeviceId, _config.MonitorDeviceId);
         if (IsHealthy()) _retryDelaySeconds = 5;
         UpdateStatus();
         UpdateVoiceEffectUi();
@@ -513,6 +511,7 @@ public partial class MainWindow : Window
                     foreach (var t in _tiles) t.IsPlaying = playing.Contains(t.Item.Id);
                 }
             }
+            if (IsVisible && MixerPage.Visibility == Visibility.Visible) UpdateMixerMeters();
             if (tick % 40 == 0) CheckHealth(force: false); // toutes les 2 s
             if (tick % 20 == 0 && IsVisible) UpdateClipoStatus();
         };
@@ -536,26 +535,15 @@ public partial class MainWindow : Window
                 : "Indisponible : le micro virtuel (CABLE Input) n'est pas actif.";
     }
 
-    // ---------- Volumes ----------
+    // ---------- Volumes (barre du bas de la page Sons ; le détail est dans MainWindow.Mixer.cs) ----------
 
     private void Volume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_loading) return;
-        _config.MicVolume = (float)MicVolSlider.Value;
+        if (_loading || _mixerSyncing) return;
+        _config.DiscordVoiceVolume = (float)MicVolSlider.Value;
         _config.SoundsToMicVolume = (float)SndVolSlider.Value;
         _config.MonitorVolume = (float)MonVolSlider.Value;
-        _engine.SetMicVolume(_config.MicVolume);
-        _engine.SetSoundsToMicVolume(_config.SoundsToMicVolume);
-        _engine.SetMonitorVolume(_config.MonitorVolume);
-        UpdateVolumeLabels();
-        ConfigStore.Save(_config);
-    }
-
-    private void UpdateVolumeLabels()
-    {
-        MicVolLabel.Text = $"Ma voix · {MicVolSlider.Value:P0}";
-        SndVolLabel.Text = $"Sons vers Discord · {SndVolSlider.Value:P0}";
-        MonVolLabel.Text = $"Sons dans le casque · {MonVolSlider.Value:P0}";
+        MixerLevelsChanged();
     }
 
     // ---------- Voix et mixage ----------

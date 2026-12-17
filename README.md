@@ -1,4 +1,4 @@
-# Echobox (v0.13)
+# Echobox (v0.14)
 
 Echobox est une soundboard pour Windows 11 pensée pour Discord : ta voix et les sons sont mélangés dans un micro virtuel, et tu entends les sons dans ton casque.
 
@@ -73,6 +73,17 @@ Pourquoi pas un « service Windows » ? Un service tourne hors de ta session : i
 
 **Dans Windows** : ne mets pas « CABLE Output » comme sortie par défaut et n'active pas « Écouter ce périphérique » dessus (sinon double son).
 
+## Mixeur (v0.14)
+
+Page « Mixeur » : un volume par destination, pour que monter ta voix pour Discord ne fasse plus saturer tes clips.
+
+- **Entrée micro** : gain de ton micro, commun à tout (laisse-le vers 100 %). Un avertissement s'affiche si ton micro sature déjà avant Echobox (niveau d'entrée Windows trop haut) : ça, aucun réglage ne peut le réparer après coup.
+- **Discord** (CABLE Input) : « Ma voix » et « Sons », puis le limiteur −1 dB existant (Paramètres → Voix et mixage).
+- **Clipo** : « Ma voix » (piste Micro, tube `Echobox.Voice`) et « Sons » (piste Soundboard, tube `SoundboardW11.Clipo`), chacun avec son propre limiteur −1 dB, toujours actif. Le protocole des tubes ne change pas.
+- **Casque** : « Ma voix » (même réglage que « M'entendre dans le casque ») et « Sons ».
+
+Mise à jour depuis une version plus ancienne : l'ancien volume « Ma voix » devient l'envoi Discord (tes amis t'entendent pareil), l'entrée micro repart à 100 % et Clipo reçoit ta voix à 100 %. Les volumes de chaque piste dans Clipo (écoute, montage) ne changent pas l'enregistrement : ils s'ajoutent à ces réglages.
+
 ## Effets de voix (v0.10)
 
 Page **Effets de voix** dans la barre latérale. Un effet à la fois, appliqué à ta voix avant le mélange : les sons ne sont jamais modifiés.
@@ -140,7 +151,7 @@ Pour partager un seul son : clic droit sur sa tuile → **Partager (exporter ce 
 - **Tout arrêter** : bouton, et clic droit dessus pour lui donner un raccourci global.
 - **Paramètres → Apparence** : 5 thèmes (Sombre, Clair, Minuit, Néon, Forêt), couleur d'accent, affichage des sons en grandes tuiles, tuiles compactes ou liste.
 - **Recherche** : champ « Rechercher un son » en haut de la page Sons. Le son en cours de lecture est entouré et marqué d'une icône.
-- **Volumes** : « Ma voix », « Sons → Discord », « Sons → casque », réglables en direct (jusqu'à 200 %).
+- **Volumes** : « Ma voix vers Discord », « Sons vers Discord », « Sons dans le casque » en bas de la page Sons (jusqu'à 200 %) ; tous les autres (entrée micro, Clipo) dans la page « Mixeur ».
 
 Conseil raccourcis : préfère Ctrl+Alt+chiffre, les touches du pavé numérique ou F13–F24 (via un clavier ou une souris programmable). Une combinaison déjà prise par une autre appli s'affiche en rouge. Un raccourci est « consommé » par Echobox : il n'arrive plus à l'appli au premier plan. **AltGr ne déclenche jamais de raccourci** (depuis la v0.7.1) : AltGr+3 écrit toujours « # », même si Ctrl+Alt+3 est attribué à un son. Pour déclencher Ctrl+Alt+3, utilise Ctrl et la touche Alt de gauche.
 
@@ -165,7 +176,7 @@ L'application s'appelait « Soundboard ». Au premier lancement de la v0.6, les 
 
 ## Clipo (pistes « Soundboard » et « Micro » des clips)
 
-Depuis la v0.7.3, Echobox publie aussi **ta voix seule, après réduction de bruit** (passe-haut, RNNoise, expandeur, porte, volume « Ma voix »), sans les sons, dans le tube `\\.\pipe\Echobox.Voice` : même protocole v1 (mono, 48 kHz, flottant 32 bits). Clipo 1.4.4 ou plus l'utilise pour sa piste « Micro » quand Echobox est ouverte, au lieu d'enregistrer ton vrai micro avec son souffle ; Echobox fermée, Clipo reprend le périphérique choisi. Le tube « sons seuls » ci-dessous ne change pas.
+Depuis la v0.7.3, Echobox publie aussi **ta voix seule, après réduction de bruit** (passe-haut, RNNoise, expandeur, porte, gain d'entrée, puis volume « Ma voix » de la colonne Clipo du mixeur et limiteur −1 dB), sans les sons, dans le tube `\\.\pipe\Echobox.Voice` : même protocole v1 (mono, 48 kHz, flottant 32 bits). Clipo 1.4.4 ou plus l'utilise pour sa piste « Micro » quand Echobox est ouverte, au lieu d'enregistrer ton vrai micro avec son souffle ; Echobox fermée, Clipo reprend le périphérique choisi. Le tube « sons seuls » ci-dessous ne change pas.
 
 Depuis la v0.5, Echobox publie pour [Clipo](https://github.com/0xAt0m/Clipo) (0.5 ou plus) une copie des **sons seuls, sans ta voix**. Clipo s'y connecte tout seul ; rien à régler. L'état est visible dans **Paramètres → Clipo**.
 

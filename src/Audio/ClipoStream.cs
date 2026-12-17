@@ -139,24 +139,48 @@ public sealed class ClipoStream : IDisposable
     }
 }
 
-/// <summary>Laisse passer le signal tel quel et en envoie une copie à Clipo.</summary>
+/// <summary>
+/// Envoi vers Clipo (mixeur) : laisse passer le signal tel quel et en envoie à Clipo une copie
+/// à son propre volume, passée dans son propre limiteur (−1 dBFS). Le volume de l'envoi Discord
+/// ne touche donc plus ce que Clipo enregistre, et une voix trop forte n'y sature jamais.
+/// </summary>
 public sealed class ClipoTapSampleProvider : ISampleProvider
 {
     private readonly ISampleProvider _source;
     private readonly ClipoStream _out;
+    private readonly Func<float> _volume;
+    private readonly PeakLimiter _limiter;
+    private float _gain;
+    private float[] _copy = Array.Empty<float>();
 
-    public ClipoTapSampleProvider(ISampleProvider source, ClipoStream output)
+    public ClipoTapSampleProvider(ISampleProvider source, ClipoStream output, Func<float>? volume = null)
     {
         _source = source;
         _out = output;
+        _volume = volume ?? (() => 1f);
+        _gain = _volume();
+        _limiter = new PeakLimiter(source.WaveFormat.SampleRate, source.WaveFormat.Channels);
     }
 
     public WaveFormat WaveFormat => _source.WaveFormat;
 
+    /// <summary>Crête de la copie envoyée à Clipo (après volume et limiteur), pour le vu-mètre.</summary>
+    public float Peak { get; private set; }
+    /// <summary>Atténuation du limiteur de cet envoi, en dB.</summary>
+    public float GainReductionDb => _limiter.GainReductionDb;
+
     public int Read(float[] buffer, int offset, int count)
     {
         int n = _source.Read(buffer, offset, count);
-        _out.Push(buffer, offset, n);
+        if (n <= 0) return n;
+        if (_copy.Length < n) _copy = new float[n];
+        Array.Copy(buffer, offset, _copy, 0, n);
+        LiveGainSampleProvider.Apply(_copy, 0, n, WaveFormat.Channels, ref _gain, _volume());
+        _limiter.Process(_copy, 0, n);
+        float peak = 0;
+        for (int i = 0; i < n; i++) { var a = Math.Abs(_copy[i]); if (a > peak) peak = a; }
+        Peak = peak;
+        _out.Push(_copy, 0, n);
         return n;
     }
 }
