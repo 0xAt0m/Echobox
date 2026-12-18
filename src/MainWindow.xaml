@@ -214,6 +214,12 @@
                             <TextBlock Text="Sons" FontSize="14"/>
                         </StackPanel>
                     </RadioButton>
+                    <RadioButton x:Name="NavMixer" Style="{StaticResource NavButton}" Checked="Nav_Checked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE9E9;" FontSize="15" Width="26"/>
+                            <TextBlock Text="Mixeur" FontSize="14"/>
+                        </StackPanel>
+                    </RadioButton>
                     <RadioButton x:Name="NavVoice" Style="{StaticResource NavButton}" Checked="Nav_Checked">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" FontSize="15" Width="26"/>
@@ -310,7 +316,7 @@
                     <StackPanel>
                         <DockPanel>
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="MicVolLabel" Text="Ma voix"/>
+                            <TextBlock x:Name="MicVolLabel" Text="Ma voix vers Discord"/>
                         </DockPanel>
                         <Slider x:Name="MicVolSlider" Minimum="0" Maximum="2" Margin="0,6,0,0" ValueChanged="Volume_Changed"/>
                     </StackPanel>
@@ -331,6 +337,118 @@
                 </Grid>
             </Border>
         </Grid>
+
+        <!-- ================= Page Mixeur ================= -->
+        <ScrollViewer x:Name="MixerPage" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="28,22,28,18" MaxWidth="1000" HorizontalAlignment="Left">
+                <TextBlock Style="{StaticResource H1}" Text="Mixeur"/>
+                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,16"
+                           Text="Chaque destination a son propre volume : tu peux monter ta voix pour Discord sans que tes clips saturent. Après Echobox, un limiteur sur chaque envoi empêche le son de dépasser −1 dB, même quand tu ris fort."/>
+
+                <!-- Entrée micro -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource H2}" Text="Entrée micro"/>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                   Text="Le gain de ton micro, commun à toutes les destinations. Laisse-le vers 100 % : si la barre touche souvent le bout quand tu ris, baisse-le."/>
+                        <DockPanel Margin="0,12,0,0">
+                            <TextBlock x:Name="MixInputLabel" Width="170" VerticalAlignment="Center"/>
+                            <Slider x:Name="MixInputSlider" Minimum="0" Maximum="2" VerticalAlignment="Center" ValueChanged="Mixer_Changed"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,10,0,0">
+                            <TextBlock Text="Niveau" Width="170" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                            <ProgressBar x:Name="MixInputMeter" Style="{StaticResource Meter}" VerticalAlignment="Center"
+                                         ToolTip="Ta voix après le gain d'entrée"/>
+                        </DockPanel>
+                        <TextBlock x:Name="MixInputWarning" TextWrapping="Wrap" Margin="0,10,0,0" FontSize="12"
+                                   Foreground="{DynamicResource Warning}" Visibility="Collapsed"
+                                   Text="Ton micro sature avant même d'arriver dans Echobox. Baisse son niveau dans Windows (Paramètres → Système → Son → ton micro → Volume d'entrée) : une saturation déjà captée ne peut plus être réparée."/>
+                    </StackPanel>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Discord -->
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Text="Discord" Margin="0,0,0,2"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="Ce que tes amis entendent (CABLE Input)."/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="MixDiscordVoiceLabel" Text="Ma voix"/>
+                            </DockPanel>
+                            <Slider x:Name="MixDiscordVoiceSlider" Minimum="0" Maximum="2" Margin="0,6,0,0" ValueChanged="Mixer_Changed"/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8D6;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="MixDiscordSoundsLabel" Text="Sons"/>
+                            </DockPanel>
+                            <Slider x:Name="MixDiscordSoundsSlider" Minimum="0" Maximum="2" Margin="0,6,0,0" ValueChanged="Mixer_Changed"/>
+                            <ProgressBar x:Name="MixDiscordMeter" Style="{StaticResource Meter}" Margin="0,16,0,0"
+                                         ToolTip="Ce qui part vers Discord (voix + sons)"/>
+                            <TextBlock x:Name="MixDiscordLimiter" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Clipo -->
+                    <Border Grid.Column="2" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Text="Clipo" Margin="0,0,0,2"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="Ce que tes clips enregistrent : pistes « Micro » et « Soundboard »."/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="MixClipoVoiceLabel" Text="Ma voix"/>
+                            </DockPanel>
+                            <Slider x:Name="MixClipoVoiceSlider" Minimum="0" Maximum="2" Margin="0,6,0,0" ValueChanged="Mixer_Changed"/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8D6;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="MixClipoSoundsLabel" Text="Sons"/>
+                            </DockPanel>
+                            <Slider x:Name="MixClipoSoundsSlider" Minimum="0" Maximum="2" Margin="0,6,0,0" ValueChanged="Mixer_Changed"/>
+                            <ProgressBar x:Name="MixClipoVoiceMeter" Style="{StaticResource Meter}" Margin="0,16,0,0"
+                                         ToolTip="Ta voix envoyée à Clipo (piste Micro)"/>
+                            <ProgressBar x:Name="MixClipoSoundsMeter" Style="{StaticResource Meter}" Margin="0,6,0,0"
+                                         ToolTip="Les sons envoyés à Clipo (piste Soundboard)"/>
+                            <TextBlock x:Name="MixClipoLimiter" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Casque -->
+                    <Border Grid.Column="4" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Text="Casque" Margin="0,0,0,2"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="Ce que tu entends. Tes amis et tes clips ne sont pas concernés."/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="MixMonitorVoiceLabel" Text="Ma voix"/>
+                            </DockPanel>
+                            <Slider x:Name="MixMonitorVoiceSlider" Minimum="0" Maximum="1.5" Margin="0,6,0,0" ValueChanged="Mixer_Changed"/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8D6;" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="MixMonitorSoundsLabel" Text="Sons"/>
+                            </DockPanel>
+                            <Slider x:Name="MixMonitorSoundsSlider" Minimum="0" Maximum="2" Margin="0,6,0,0" ValueChanged="Mixer_Changed"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                       Text="Ta voix n'est renvoyée dans ton casque que selon « M'entendre dans le casque », page Effets de voix."/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Border Background="{DynamicResource PanelHover}" CornerRadius="8" Padding="12,10">
+                    <TextBlock TextWrapping="Wrap" FontSize="12">
+                        <Run FontWeight="SemiBold" Text="Conseil"/>
+                        <LineBreak/>
+                        <Run Text="Si tes amis t'entendent mal, monte « Ma voix » dans la colonne Discord plutôt que l'entrée micro : tes clips gardent le niveau réglé dans la colonne Clipo. Dans Clipo, le volume de chaque piste à l'écoute et au montage ne change pas l'enregistrement : il s'ajoute à ces réglages sans les remplacer."/>
+                    </TextBlock>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
 
         <!-- ================= Page Effets de voix ================= -->
         <ScrollViewer x:Name="VoicePage" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
@@ -474,9 +592,9 @@
                         </DockPanel>
                         <CheckBox x:Name="LimiterCheck" Style="{StaticResource ToggleSwitch}" Click="Mix_Changed">
                             <StackPanel>
-                                <TextBlock Text="Limiteur sur le micro virtuel"/>
+                                <TextBlock Text="Limiteur sur l'envoi Discord"/>
                                 <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                           Text="Empêche ta voix et les sons de saturer ensemble : rien ne dépasse −1 dB."/>
+                                           Text="Empêche ta voix et les sons de saturer ensemble dans le micro virtuel : rien ne dépasse −1 dB. Les envois vers Clipo ont toujours leur propre limiteur."/>
                             </StackPanel>
                         </CheckBox>
                         <Border Background="{DynamicResource PanelHover}" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">

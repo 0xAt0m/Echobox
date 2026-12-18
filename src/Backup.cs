@@ -341,9 +341,13 @@ public static class Backup
     /// <summary>Volumes, voix et mixage, effets de voix (intensités), normalisation. Sans les périphériques.</summary>
     private static void CopyAudio(AppConfig from, AppConfig to)
     {
+        from.NormalizeMixer(); // sauvegarde d'avant le mixeur : même conversion qu'au démarrage
         to.MicVolume = from.MicVolume;
         to.SoundsToMicVolume = from.SoundsToMicVolume;
         to.MonitorVolume = from.MonitorVolume;
+        to.DiscordVoiceVolume = from.DiscordVoiceVolume;
+        to.ClipoVoiceVolume = from.ClipoVoiceVolume;
+        to.ClipoSoundsVolume = from.ClipoSoundsVolume;
         to.NoiseSuppression = from.NoiseSuppression;
         to.NoiseReductionLevel = from.NoiseReductionLevel;
         to.NoiseGate = from.NoiseGate;

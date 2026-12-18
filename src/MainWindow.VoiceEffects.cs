@@ -290,6 +290,7 @@ public partial class MainWindow
         _config.VoiceMonitorVolume = (float)VoiceMonitorVolSlider.Value;
         _engine.SetVoiceMonitorVolume(_config.VoiceMonitorVolume);
         VoiceMonitorVolLabel.Text = $"Volume · {VoiceMonitorVolSlider.Value:P0}";
+        SyncMixerSliders();
         ConfigStore.Save(_config);
     }
 

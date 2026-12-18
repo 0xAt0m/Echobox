@@ -373,13 +373,11 @@ public sealed class DuckingSampleProvider : ISampleProvider
 }
 
 /// <summary>
-/// Limiteur à anticipation (5 ms) sur le micro virtuel : le mélange voix + sons ne dépasse jamais
-/// −1 dBFS, ce qui évite la saturation et les coupures de Discord sur les sons très forts.
+/// Limiteur à anticipation (5 ms) : le signal ne dépasse jamais −1 dBFS, ce qui évite la saturation.
+/// Cœur de calcul partagé par le limiteur de l'envoi Discord et ceux des envois Clipo.
 /// </summary>
-public sealed class LimiterSampleProvider : ISampleProvider
+public sealed class PeakLimiter
 {
-    private readonly ISampleProvider _source;
-    private readonly MixSettings _settings;
     private readonly int _ch;
     private readonly int _look;        // anticipation, en trames
     private readonly float[] _delay;   // tampon circulaire (trames × canaux)
@@ -387,33 +385,26 @@ public sealed class LimiterSampleProvider : ISampleProvider
     private int _w, _r;
     private float _gain = 1;
     private readonly float _attackStep, _release;
-    private const float Ceiling = 0.891f; // −1 dBFS
-    private float[] _scratch = Array.Empty<float>();
+    public const float Ceiling = 0.891f; // −1 dBFS
 
-    public LimiterSampleProvider(ISampleProvider source, MixSettings settings)
+    public PeakLimiter(int sampleRate, int channels)
     {
-        _source = source;
-        _settings = settings;
-        _ch = source.WaveFormat.Channels;
-        var rate = source.WaveFormat.SampleRate;
-        _look = Math.Max(1, rate * 5 / 1000);
+        _ch = channels;
+        _look = Math.Max(1, sampleRate * 5 / 1000);
         _delay = new float[_look * _ch];
         _req = new float[_look + 1];
         Array.Fill(_req, 1f);
         _attackStep = 1f / _look;
-        _release = (float)Math.Exp(-1.0 / (rate * 0.12));
+        _release = (float)Math.Exp(-1.0 / (sampleRate * 0.12));
     }
 
-    public WaveFormat WaveFormat => _source.WaveFormat;
-
-    /// <summary>Atténuation en cours, en dB (0 = rien), pour l'affichage.</summary>
+    /// <summary>Atténuation du dernier bloc, en dB (0 = rien), pour l'affichage.</summary>
     public float GainReductionDb { get; private set; }
 
-    public int Read(float[] buffer, int offset, int count)
+    /// <summary>Traite le bloc en place. <paramref name="on"/> = false : simple retard, sans limitation.</summary>
+    public void Process(float[] buffer, int offset, int count, bool on = true)
     {
-        int n = _source.Read(buffer, offset, count);
-        bool on = _settings.Limiter;
-        int frames = n / _ch;
+        int frames = count / _ch;
         float minGain = 1;
         for (int f = 0; f < frames; f++)
         {
@@ -446,6 +437,84 @@ public sealed class LimiterSampleProvider : ISampleProvider
             if (++_w == _look) _w = 0;
         }
         GainReductionDb = (float)LoudnessInfo.ToDb(minGain);
+    }
+}
+
+/// <summary>Limiteur de l'envoi Discord (micro virtuel), activable dans les réglages.</summary>
+public sealed class LimiterSampleProvider : ISampleProvider
+{
+    private readonly ISampleProvider _source;
+    private readonly MixSettings _settings;
+    private readonly PeakLimiter _core;
+
+    public LimiterSampleProvider(ISampleProvider source, MixSettings settings)
+    {
+        _source = source;
+        _settings = settings;
+        _core = new PeakLimiter(source.WaveFormat.SampleRate, source.WaveFormat.Channels);
+    }
+
+    public WaveFormat WaveFormat => _source.WaveFormat;
+
+    /// <summary>Atténuation en cours, en dB (0 = rien), pour l'affichage.</summary>
+    public float GainReductionDb => _core.GainReductionDb;
+
+    public int Read(float[] buffer, int offset, int count)
+    {
+        int n = _source.Read(buffer, offset, count);
+        _core.Process(buffer, offset, n, _settings.Limiter);
         return n;
+    }
+}
+
+/// <summary>
+/// Gain réglable en direct (mixeur), lu à chaque bloc et appliqué en rampe sur le bloc
+/// pour éviter les claquements quand on bouge un curseur.
+/// </summary>
+public sealed class LiveGainSampleProvider : ISampleProvider
+{
+    private readonly ISampleProvider _source;
+    private readonly Func<float> _target;
+    private float _gain;
+
+    public LiveGainSampleProvider(ISampleProvider source, Func<float> target)
+    {
+        _source = source;
+        _target = target;
+        _gain = target();
+    }
+
+    public WaveFormat WaveFormat => _source.WaveFormat;
+
+    public int Read(float[] buffer, int offset, int count)
+    {
+        int n = _source.Read(buffer, offset, count);
+        float target = _target();
+        Apply(buffer, offset, n, WaveFormat.Channels, ref _gain, target);
+        return n;
+    }
+
+    /// <summary>Applique un gain en rampe linéaire de <paramref name="gain"/> vers <paramref name="target"/>.</summary>
+    public static void Apply(float[] buffer, int offset, int n, int channels, ref float gain, float target)
+    {
+        if (gain == target)
+        {
+            if (target == 1f) return;
+            for (int i = 0; i < n; i++) buffer[offset + i] *= target;
+            return;
+        }
+        int frames = Math.Max(1, n / channels);
+        float step = (target - gain) / frames;
+        float g = gain;
+        for (int f = 0; f < frames; f++)
+        {
+            g += step;
+            for (int c = 0; c < channels; c++)
+            {
+                int i = offset + f * channels + c;
+                if (i < offset + n) buffer[i] *= g;
+            }
+        }
+        gain = target;
     }
 }
