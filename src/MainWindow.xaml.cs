@@ -175,6 +175,9 @@ public partial class MainWindow : Window
             Task.Run(() => TryLoad(s));
 
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
+        // Rouvre sur le même écran, à la même place, fenêtrée ou agrandie, comme à la dernière fermeture.
+        _placement = new WindowPlacementKeeper(this);
+        StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _stateBeforeMinimize = WindowState; };
         Closing += OnClosing;
         Closed += (_, _) =>
         {
@@ -199,16 +202,21 @@ public partial class MainWindow : Window
     /// <summary>Faut-il rester caché au démarrage automatique ?</summary>
     public bool StartMinimizedSetting => _config.StartMinimized;
 
+    private WindowPlacementKeeper? _placement;
+    private WindowState _stateBeforeMinimize = WindowState.Normal;
+
     public void ShowFromTray()
     {
         Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        // Réduite : on la rend telle qu'elle était avant (agrandie ou fenêtrée).
+        if (WindowState == WindowState.Minimized) WindowState = _stateBeforeMinimize;
         Activate();
         ThemeManager.ApplyTitleBar(this);
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        _placement?.Save();
         if (_quitting || !_config.CloseToTray) { _quitting = true; return; }
         e.Cancel = true;
         Hide();
